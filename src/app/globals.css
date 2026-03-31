@@ -1,0 +1,114 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-height: 100%;
+  background:
+    radial-gradient(circle at top, rgba(255, 246, 232, 0.75), transparent 30%),
+    linear-gradient(180deg, #f7ecdf 0%, #edd9c6 42%, #d9c0af 100%);
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: #352823;
+  font-family: "Hiragino Sans GB", "PingFang SC", "Microsoft YaHei", sans-serif;
+  background:
+    radial-gradient(circle at 15% 20%, rgba(255, 255, 255, 0.35), transparent 20%),
+    radial-gradient(circle at 85% 10%, rgba(151, 192, 186, 0.22), transparent 22%),
+    linear-gradient(180deg, #f8efe4 0%, #e7d0bc 58%, #d8bfae 100%);
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+.paper-panel {
+  border: 1px solid rgba(116, 78, 61, 0.16);
+  background: rgba(255, 250, 243, 0.78);
+  box-shadow: 0 14px 40px rgba(59, 40, 35, 0.12);
+  backdrop-filter: blur(10px);
+}
+
+.window-frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: 28px;
+  border: 10px solid rgba(92, 62, 50, 0.82);
+  background:
+    linear-gradient(180deg, rgba(255, 247, 231, 0.24), rgba(255, 247, 231, 0)),
+    linear-gradient(160deg, rgba(35, 35, 44, 0.76), rgba(94, 70, 67, 0.56) 38%, rgba(168, 124, 97, 0.7) 68%, rgba(222, 209, 181, 0.78));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 20px 50px rgba(50, 32, 29, 0.2);
+}
+
+.window-frame::before,
+.window-frame::after {
+  content: "";
+  position: absolute;
+  background: rgba(92, 62, 50, 0.9);
+}
+
+.window-frame::before {
+  top: 0;
+  bottom: 0;
+  left: calc(50% - 5px);
+  width: 10px;
+}
+
+.window-frame::after {
+  left: 0;
+  right: 0;
+  top: calc(50% - 5px);
+  height: 10px;
+}
+
+.mail-flag {
+  animation: nudge 2.4s ease-in-out infinite;
+}
+
+.postcard-float {
+  animation: drift 6s ease-in-out infinite;
+}
+
+.grain {
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.18) 0.7px, transparent 0.7px),
+    radial-gradient(rgba(64, 42, 34, 0.08) 0.8px, transparent 0.8px);
+  background-position: 0 0, 12px 12px;
+  background-size: 24px 24px;
+}
+
+@keyframes nudge {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes drift {
+  0%, 100% {
+    transform: rotate(-2deg) translateY(0);
+  }
+  50% {
+    transform: rotate(1deg) translateY(-6px);
+  }
+}

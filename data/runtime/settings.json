@@ -1,0 +1,21 @@
+{
+  "textModel": {
+    "provider": "OpenAI Compatible",
+    "baseUrl": "https://api2.aigcbest.top/v1",
+    "apiKey": "sk-mhHMuEhk1ByDHcMvmv8tqSxIWCc3ltkmM0iy5gbZZc0NBPia",
+    "model": "gpt-4.1-mini",
+    "temperature": 0.8,
+    "maxTokens": 900,
+    "extraHeaders": ""
+  },
+  "imageModel": {
+    "provider": "OpenAI Compatible",
+    "baseUrl": "https://api2.aigcbest.top/v1/",
+    "apiKey": "sk-sUsuLb0N2XKnthxNzqzSRUddSNgjwlgIGN7BlnsIAoyAT0Qk",
+    "model": "gpt-4o-image",
+    "imageSize": "1024x1024",
+    "quality": "standard",
+    "style": "pixel style"
+  },
+  "updatedAt": "2026-03-31T00:13:38.901Z"
+}
