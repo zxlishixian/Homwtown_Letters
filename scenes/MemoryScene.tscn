@@ -1,0 +1,348 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/memory_scene.gd" id="1"]
+
+[sub_resource type="StyleBoxFlat" id="1"]
+bg_color = Color(0.968627, 0.960784, 0.937255, 0.98)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.658824, 0.835294, 0.729412, 0.84)
+corner_radius_top_left = 18
+corner_radius_top_right = 18
+corner_radius_bottom_right = 18
+corner_radius_bottom_left = 18
+content_margin_left = 24.0
+content_margin_top = 22.0
+content_margin_right = 24.0
+content_margin_bottom = 22.0
+
+[sub_resource type="StyleBoxFlat" id="2"]
+bg_color = Color(0.94902, 0.976471, 0.956863, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.686275, 0.796078, 0.921569, 0.78)
+corner_radius_top_left = 14
+corner_radius_top_right = 14
+corner_radius_bottom_right = 14
+corner_radius_bottom_left = 14
+content_margin_left = 18.0
+content_margin_top = 16.0
+content_margin_right = 18.0
+content_margin_bottom = 16.0
+
+[node name="MemoryScene" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1")
+
+[node name="Scroll" type="ScrollContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Margin" type="MarginContainer" parent="Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/margin_left = 14
+theme_override_constants/margin_top = 8
+theme_override_constants/margin_right = 14
+theme_override_constants/margin_bottom = 12
+
+[node name="ContentVBox" type="VBoxContainer" parent="Scroll/Margin"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 18
+
+[node name="HeaderPanel" type="PanelContainer" parent="Scroll/Margin/ContentVBox"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("1")
+
+[node name="HeaderVBox" type="VBoxContainer" parent="Scroll/Margin/ContentVBox/HeaderPanel"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="HometownName" type="Label" parent="Scroll/Margin/ContentVBox/HeaderPanel/HeaderVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.21, 0.17, 0.12, 1)
+theme_override_font_sizes/font_size = 28
+text = "记忆册"
+
+[node name="HometownDesc" type="Label" parent="Scroll/Margin/ContentVBox/HeaderPanel/HeaderVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.4, 0.32, 0.24, 0.82)
+theme_override_font_sizes/font_size = 14
+text = ""
+autowrap_mode = 2
+
+[node name="ComposerPanel" type="PanelContainer" parent="Scroll/Margin/ContentVBox"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("2")
+
+[node name="ComposerVBox" type="VBoxContainer" parent="Scroll/Margin/ContentVBox/ComposerPanel"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="ComposerTitle" type="Label" parent="Scroll/Margin/ContentVBox/ComposerPanel/ComposerVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.21, 0.17, 0.12, 1)
+theme_override_font_sizes/font_size = 18
+text = "记下一件小事"
+
+[node name="ComposerDesc" type="Label" parent="Scroll/Margin/ContentVBox/ComposerPanel/ComposerVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.4, 0.32, 0.24, 0.82)
+theme_override_font_sizes/font_size = 13
+text = "点进去，把今天突然想起的画面、气味、声音，安静地写下来。"
+autowrap_mode = 2
+
+[node name="BtnWriteMemory" type="Button" parent="Scroll/Margin/ContentVBox/ComposerPanel/ComposerVBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(240, 54)
+text = "记下一件小事"
+
+[node name="ListsRow" type="HBoxContainer" parent="Scroll/Margin/ContentVBox"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="MemoryListPanel" type="PanelContainer" parent="Scroll/Margin/ContentVBox/ListsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_styles/panel = SubResource("2")
+
+[node name="MemoryListVBox" type="VBoxContainer" parent="Scroll/Margin/ContentVBox/ListsRow/MemoryListPanel"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="RecentMemoryTitle" type="Label" parent="Scroll/Margin/ContentVBox/ListsRow/MemoryListPanel/MemoryListVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.21, 0.17, 0.12, 1)
+theme_override_font_sizes/font_size = 18
+text = "记下来的一些事"
+
+[node name="MemoryListScroll" type="ScrollContainer" parent="Scroll/Margin/ContentVBox/ListsRow/MemoryListPanel/MemoryListVBox"]
+layout_mode = 2
+size_flags_vertical = 3
+custom_minimum_size = Vector2(0, 420)
+horizontal_scroll_mode = 0
+
+[node name="MemoryList" type="VBoxContainer" parent="Scroll/Margin/ContentVBox/ListsRow/MemoryListPanel/MemoryListVBox/MemoryListScroll"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 10
+
+[node name="ProfilePanel" type="PanelContainer" parent="Scroll/Margin/ContentVBox/ListsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_styles/panel = SubResource("2")
+
+[node name="ProfileVBox" type="VBoxContainer" parent="Scroll/Margin/ContentVBox/ListsRow/ProfilePanel"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="ProfileTitle" type="Label" parent="Scroll/Margin/ContentVBox/ListsRow/ProfilePanel/ProfileVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.21, 0.17, 0.12, 1)
+theme_override_font_sizes/font_size = 18
+text = "过去的我"
+
+[node name="ProfileIntro" type="Label" parent="Scroll/Margin/ContentVBox/ListsRow/ProfilePanel/ProfileVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.4, 0.32, 0.24, 0.82)
+theme_override_font_sizes/font_size = 13
+text = "有些记忆会慢慢沉下来，变成过去的我看世界的方式。"
+autowrap_mode = 2
+
+[node name="PlacesLabel" type="Label" parent="Scroll/Margin/ContentVBox/ListsRow/ProfilePanel/ProfileVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.21, 0.17, 0.12, 1)
+theme_override_font_sizes/font_size = 15
+text = "我总会想起的地方"
+
+[node name="PlacesFlow" type="HFlowContainer" parent="Scroll/Margin/ContentVBox/ListsRow/ProfilePanel/ProfileVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="SensoryLabel" type="Label" parent="Scroll/Margin/ContentVBox/ListsRow/ProfilePanel/ProfileVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.21, 0.17, 0.12, 1)
+theme_override_font_sizes/font_size = 15
+text = "我会先注意到的东西"
+
+[node name="SensoryFlow" type="HFlowContainer" parent="Scroll/Margin/ContentVBox/ListsRow/ProfilePanel/ProfileVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="IdentityLabel" type="Label" parent="Scroll/Margin/ContentVBox/ListsRow/ProfilePanel/ProfileVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.21, 0.17, 0.12, 1)
+theme_override_font_sizes/font_size = 15
+text = "过去的我是个怎样的小孩"
+
+[node name="IdentityList" type="VBoxContainer" parent="Scroll/Margin/ContentVBox/ListsRow/ProfilePanel/ProfileVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="RecentLabel" type="Label" parent="Scroll/Margin/ContentVBox/ListsRow/ProfilePanel/ProfileVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.21, 0.17, 0.12, 1)
+theme_override_font_sizes/font_size = 15
+text = "这些事慢慢留了下来"
+
+[node name="RecentList" type="VBoxContainer" parent="Scroll/Margin/ContentVBox/ListsRow/ProfilePanel/ProfileVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="NotReadyLabel" type="Label" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -220.0
+offset_top = -20.0
+offset_right = 220.0
+offset_bottom = 20.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_colors/font_color = Color(0.42, 0.35, 0.28, 0.74)
+theme_override_font_sizes/font_size = 14
+text = "先完成启程，新的记忆才能慢慢长出来。"
+horizontal_alignment = 1
+
+[node name="ToastLayer" type="Control" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 11
+anchor_left = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -360.0
+offset_top = 18.0
+offset_right = -24.0
+offset_bottom = -24.0
+grow_horizontal = 0
+mouse_filter = 2
+
+[node name="MemoryDetailOverlay" type="Control" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 1
+
+[node name="Dim" type="ColorRect" parent="MemoryDetailOverlay"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.11, 0.09, 0.07, 0.36)
+mouse_filter = 1
+
+[node name="DetailCenter" type="CenterContainer" parent="MemoryDetailOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="DetailPanel" type="PanelContainer" parent="MemoryDetailOverlay/DetailCenter"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(780, 0)
+theme_override_styles/panel = SubResource("1")
+
+[node name="DetailVBox" type="VBoxContainer" parent="MemoryDetailOverlay/DetailCenter/DetailPanel"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="DetailTopRow" type="HBoxContainer" parent="MemoryDetailOverlay/DetailCenter/DetailPanel/DetailVBox"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="DetailTitle" type="Label" parent="MemoryDetailOverlay/DetailCenter/DetailPanel/DetailVBox/DetailTopRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.21, 0.17, 0.12, 1)
+theme_override_font_sizes/font_size = 22
+text = "这段记忆"
+
+[node name="BtnCloseDetail" type="Button" parent="MemoryDetailOverlay/DetailCenter/DetailPanel/DetailVBox/DetailTopRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(84, 42)
+layout_mode = 2
+text = "关闭"
+
+[node name="DetailBody" type="Label" parent="MemoryDetailOverlay/DetailCenter/DetailPanel/DetailVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.21, 0.17, 0.12, 1)
+theme_override_font_sizes/font_size = 15
+text = ""
+autowrap_mode = 2
+
+[node name="DetailMeta" type="Label" parent="MemoryDetailOverlay/DetailCenter/DetailPanel/DetailVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.40, 0.32, 0.24, 0.92)
+theme_override_font_sizes/font_size = 13
+text = ""
+autowrap_mode = 2
+
+[node name="DetailImageWrap" type="PanelContainer" parent="MemoryDetailOverlay/DetailCenter/DetailPanel/DetailVBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_styles/panel = SubResource("2")
+
+[node name="DetailImageMargin" type="MarginContainer" parent="MemoryDetailOverlay/DetailCenter/DetailPanel/DetailVBox/DetailImageWrap"]
+layout_mode = 2
+theme_override_constants/margin_left = 8
+theme_override_constants/margin_top = 8
+theme_override_constants/margin_right = 8
+theme_override_constants/margin_bottom = 8
+
+[node name="DetailImage" type="TextureRect" parent="MemoryDetailOverlay/DetailCenter/DetailPanel/DetailVBox/DetailImageWrap/DetailImageMargin"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 240)
+layout_mode = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="DetailImageNote" type="Label" parent="MemoryDetailOverlay/DetailCenter/DetailPanel/DetailVBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(0.32, 0.46, 0.38, 0.98)
+theme_override_font_sizes/font_size = 13
+text = ""
+autowrap_mode = 2

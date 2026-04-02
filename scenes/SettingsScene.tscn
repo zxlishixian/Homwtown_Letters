@@ -1,0 +1,542 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://scripts/settings_scene.gd" id="1"]
+[ext_resource type="Texture2D" path="res://art/btn_nextday_base.png" id="2"]
+[ext_resource type="Texture2D" path="res://art/nav_button_base.png" id="3"]
+
+[sub_resource type="StyleBoxFlat" id="1"]
+bg_color = Color(0.968627, 0.960784, 0.937255, 0.96)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.658824, 0.835294, 0.729412, 0.84)
+corner_radius_top_left = 18
+corner_radius_top_right = 18
+corner_radius_bottom_right = 18
+corner_radius_bottom_left = 18
+shadow_color = Color(0.301961, 0.239216, 0.172549, 0.08)
+shadow_size = 8
+content_margin_left = 24.0
+content_margin_top = 22.0
+content_margin_right = 24.0
+content_margin_bottom = 22.0
+
+[sub_resource type="StyleBoxFlat" id="2"]
+bg_color = Color(0.94902, 0.976471, 0.956863, 0.98)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.686275, 0.796078, 0.921569, 0.82)
+corner_radius_top_left = 14
+corner_radius_top_right = 14
+corner_radius_bottom_right = 14
+corner_radius_bottom_left = 14
+content_margin_left = 18.0
+content_margin_top = 16.0
+content_margin_right = 18.0
+content_margin_bottom = 16.0
+
+[sub_resource type="StyleBoxTexture" id="3"]
+texture = ExtResource("2")
+content_margin_left = 20.0
+content_margin_top = 28.0
+content_margin_right = 20.0
+content_margin_bottom = 28.0
+
+[sub_resource type="StyleBoxTexture" id="4"]
+texture = ExtResource("3")
+content_margin_left = 22.0
+content_margin_top = 12.0
+content_margin_right = 22.0
+content_margin_bottom = 12.0
+
+[node name="SettingsScene" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1")
+
+[node name="Scroll" type="ScrollContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Margin" type="MarginContainer" parent="Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_top = 4
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 10
+
+[node name="VBox" type="VBoxContainer" parent="Scroll/Margin"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 18
+
+[node name="HeaderPanel" type="PanelContainer" parent="Scroll/Margin/VBox"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("1")
+
+[node name="Header" type="VBoxContainer" parent="Scroll/Margin/VBox/HeaderPanel"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Eyebrow" type="Label" parent="Scroll/Margin/VBox/HeaderPanel/Header"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.337255, 0.266667, 0.2, 0.92)
+theme_override_font_sizes/font_size = 12
+text = "Settings"
+
+[node name="Title" type="Label" parent="Scroll/Margin/VBox/HeaderPanel/Header"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.203922, 0.164706, 0.121569, 1)
+theme_override_font_sizes/font_size = 28
+text = "运行时双模型设置"
+
+[node name="Desc" type="Label" parent="Scroll/Margin/VBox/HeaderPanel/Header"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.270588, 0.219608, 0.164706, 0.92)
+theme_override_font_sizes/font_size = 14
+text = "这里的设置保存在本地。配置 API Key 后，游戏将自动调用 LLM 生成内容；未配置时使用本地种子数据。"
+autowrap_mode = 2
+
+[node name="TwoCol" type="HBoxContainer" parent="Scroll/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 18
+
+[node name="TextPanelWrap" type="PanelContainer" parent="Scroll/Margin/VBox/TwoCol"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_styles/panel = SubResource("2")
+
+[node name="TextModelPanel" type="VBoxContainer" parent="Scroll/Margin/VBox/TwoCol/TextPanelWrap"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 12
+
+[node name="TextModelTitle" type="Label" parent="Scroll/Margin/VBox/TwoCol/TextPanelWrap/TextModelPanel"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.203922, 0.164706, 0.121569, 1)
+theme_override_font_sizes/font_size = 20
+text = "文本模型"
+
+[node name="TextStatus" type="Label" parent="Scroll/Margin/VBox/TwoCol/TextPanelWrap/TextModelPanel"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.290196, 0.223529, 0.172549, 0.98)
+theme_override_font_sizes/font_size = 12
+text = "尚未测试"
+
+[node name="TxtGrid" type="GridContainer" parent="Scroll/Margin/VBox/TwoCol/TextPanelWrap/TextModelPanel"]
+layout_mode = 2
+size_flags_vertical = 3
+columns = 2
+theme_override_constants/h_separation = 12
+theme_override_constants/v_separation = 10
+
+[node name="L1" type="Label" parent="Scroll/Margin/VBox/TwoCol/TextPanelWrap/TextModelPanel/TxtGrid"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.2, 0.16, 0.12, 1)
+text = "Provider"
+
+[node name="TxtProvider" type="LineEdit" parent="Scroll/Margin/VBox/TwoCol/TextPanelWrap/TextModelPanel/TxtGrid"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(260, 38)
+
+[node name="L2" type="Label" parent="Scroll/Margin/VBox/TwoCol/TextPanelWrap/TextModelPanel/TxtGrid"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.2, 0.16, 0.12, 1)
+text = "Base URL"
+
+[node name="TxtBaseUrl" type="LineEdit" parent="Scroll/Margin/VBox/TwoCol/TextPanelWrap/TextModelPanel/TxtGrid"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(260, 38)
+
+[node name="L3" type="Label" parent="Scroll/Margin/VBox/TwoCol/TextPanelWrap/TextModelPanel/TxtGrid"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.2, 0.16, 0.12, 1)
+text = "API Key"
+
+[node name="TxtApiKey" type="LineEdit" parent="Scroll/Margin/VBox/TwoCol/TextPanelWrap/TextModelPanel/TxtGrid"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(260, 38)
+secret = true
+
+[node name="L4" type="Label" parent="Scroll/Margin/VBox/TwoCol/TextPanelWrap/TextModelPanel/TxtGrid"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.2, 0.16, 0.12, 1)
+text = "Model"
+
+[node name="TxtModel" type="LineEdit" parent="Scroll/Margin/VBox/TwoCol/TextPanelWrap/TextModelPanel/TxtGrid"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(260, 38)
+
+[node name="L5" type="Label" parent="Scroll/Margin/VBox/TwoCol/TextPanelWrap/TextModelPanel/TxtGrid"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.2, 0.16, 0.12, 1)
+text = "Temperature"
+
+[node name="TxtTemperature" type="LineEdit" parent="Scroll/Margin/VBox/TwoCol/TextPanelWrap/TextModelPanel/TxtGrid"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(260, 38)
+
+[node name="L6" type="Label" parent="Scroll/Margin/VBox/TwoCol/TextPanelWrap/TextModelPanel/TxtGrid"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.2, 0.16, 0.12, 1)
+text = "Max Tokens"
+
+[node name="TxtMaxTokens" type="LineEdit" parent="Scroll/Margin/VBox/TwoCol/TextPanelWrap/TextModelPanel/TxtGrid"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(260, 38)
+
+[node name="L7" type="Label" parent="Scroll/Margin/VBox/TwoCol/TextPanelWrap/TextModelPanel/TxtGrid"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.2, 0.16, 0.12, 1)
+text = "Extra Headers"
+
+[node name="TxtExtraHeaders" type="LineEdit" parent="Scroll/Margin/VBox/TwoCol/TextPanelWrap/TextModelPanel/TxtGrid"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(260, 38)
+placeholder_text = "{\"X-Custom\": \"val\"}"
+
+[node name="TxtBtnRow" type="HBoxContainer" parent="Scroll/Margin/VBox/TwoCol/TextPanelWrap/TextModelPanel"]
+layout_mode = 2
+alignment = 2
+theme_override_constants/separation = 8
+
+[node name="BtnTestText" type="Button" parent="Scroll/Margin/VBox/TwoCol/TextPanelWrap/TextModelPanel/TxtBtnRow"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(132, 48)
+theme_override_colors/font_color = Color(0.301961, 0.207843, 0.145098, 1)
+theme_override_styles/normal = SubResource("4")
+theme_override_styles/hover = SubResource("4")
+theme_override_styles/pressed = SubResource("4")
+text = "测试连接"
+
+[node name="ImagePanelWrap" type="PanelContainer" parent="Scroll/Margin/VBox/TwoCol"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_styles/panel = SubResource("2")
+
+[node name="ImageModelPanel" type="VBoxContainer" parent="Scroll/Margin/VBox/TwoCol/ImagePanelWrap"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 12
+
+[node name="ImageModelTitle" type="Label" parent="Scroll/Margin/VBox/TwoCol/ImagePanelWrap/ImageModelPanel"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.203922, 0.164706, 0.121569, 1)
+theme_override_font_sizes/font_size = 20
+text = "图像模型"
+
+[node name="ImageStatus" type="Label" parent="Scroll/Margin/VBox/TwoCol/ImagePanelWrap/ImageModelPanel"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.290196, 0.223529, 0.172549, 0.98)
+theme_override_font_sizes/font_size = 12
+text = "尚未测试"
+
+[node name="ImgGrid" type="GridContainer" parent="Scroll/Margin/VBox/TwoCol/ImagePanelWrap/ImageModelPanel"]
+layout_mode = 2
+size_flags_vertical = 3
+columns = 2
+theme_override_constants/h_separation = 12
+theme_override_constants/v_separation = 10
+
+[node name="L1" type="Label" parent="Scroll/Margin/VBox/TwoCol/ImagePanelWrap/ImageModelPanel/ImgGrid"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.2, 0.16, 0.12, 1)
+text = "Provider"
+
+[node name="ImgProvider" type="LineEdit" parent="Scroll/Margin/VBox/TwoCol/ImagePanelWrap/ImageModelPanel/ImgGrid"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(260, 38)
+
+[node name="L2" type="Label" parent="Scroll/Margin/VBox/TwoCol/ImagePanelWrap/ImageModelPanel/ImgGrid"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.2, 0.16, 0.12, 1)
+text = "Base URL"
+
+[node name="ImgBaseUrl" type="LineEdit" parent="Scroll/Margin/VBox/TwoCol/ImagePanelWrap/ImageModelPanel/ImgGrid"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(260, 38)
+
+[node name="L3" type="Label" parent="Scroll/Margin/VBox/TwoCol/ImagePanelWrap/ImageModelPanel/ImgGrid"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.2, 0.16, 0.12, 1)
+text = "API Key"
+
+[node name="ImgApiKey" type="LineEdit" parent="Scroll/Margin/VBox/TwoCol/ImagePanelWrap/ImageModelPanel/ImgGrid"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(260, 38)
+secret = true
+
+[node name="L4" type="Label" parent="Scroll/Margin/VBox/TwoCol/ImagePanelWrap/ImageModelPanel/ImgGrid"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.2, 0.16, 0.12, 1)
+text = "Model"
+
+[node name="ImgModel" type="LineEdit" parent="Scroll/Margin/VBox/TwoCol/ImagePanelWrap/ImageModelPanel/ImgGrid"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(260, 38)
+
+[node name="L5" type="Label" parent="Scroll/Margin/VBox/TwoCol/ImagePanelWrap/ImageModelPanel/ImgGrid"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.2, 0.16, 0.12, 1)
+text = "比例预设"
+
+[node name="ImgAspectPreset" type="OptionButton" parent="Scroll/Margin/VBox/TwoCol/ImagePanelWrap/ImageModelPanel/ImgGrid"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(260, 38)
+
+[node name="L6" type="Label" parent="Scroll/Margin/VBox/TwoCol/ImagePanelWrap/ImageModelPanel/ImgGrid"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.2, 0.16, 0.12, 1)
+text = "图像宽度"
+
+[node name="ImgWidth" type="LineEdit" parent="Scroll/Margin/VBox/TwoCol/ImagePanelWrap/ImageModelPanel/ImgGrid"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(260, 38)
+
+[node name="L7" type="Label" parent="Scroll/Margin/VBox/TwoCol/ImagePanelWrap/ImageModelPanel/ImgGrid"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.2, 0.16, 0.12, 1)
+text = "图像高度"
+
+[node name="ImgHeight" type="LineEdit" parent="Scroll/Margin/VBox/TwoCol/ImagePanelWrap/ImageModelPanel/ImgGrid"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(260, 38)
+
+[node name="L8" type="Label" parent="Scroll/Margin/VBox/TwoCol/ImagePanelWrap/ImageModelPanel/ImgGrid"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.2, 0.16, 0.12, 1)
+text = "实际请求尺寸"
+
+[node name="ImgSize" type="LineEdit" parent="Scroll/Margin/VBox/TwoCol/ImagePanelWrap/ImageModelPanel/ImgGrid"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(260, 38)
+editable = false
+
+[node name="L9" type="Label" parent="Scroll/Margin/VBox/TwoCol/ImagePanelWrap/ImageModelPanel/ImgGrid"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.2, 0.16, 0.12, 1)
+text = "Quality"
+
+[node name="ImgQuality" type="LineEdit" parent="Scroll/Margin/VBox/TwoCol/ImagePanelWrap/ImageModelPanel/ImgGrid"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(260, 38)
+
+[node name="ImgSizeHint" type="Label" parent="Scroll/Margin/VBox/TwoCol/ImagePanelWrap/ImageModelPanel"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.25098, 0.219608, 0.176471, 1)
+theme_override_font_sizes/font_size = 12
+text = ""
+autowrap_mode = 2
+
+[node name="ImgBtnRow" type="HBoxContainer" parent="Scroll/Margin/VBox/TwoCol/ImagePanelWrap/ImageModelPanel"]
+layout_mode = 2
+alignment = 2
+theme_override_constants/separation = 8
+
+[node name="BtnTestImage" type="Button" parent="Scroll/Margin/VBox/TwoCol/ImagePanelWrap/ImageModelPanel/ImgBtnRow"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(132, 48)
+theme_override_colors/font_color = Color(0.262745, 0.223529, 0.176471, 1)
+theme_override_styles/normal = SubResource("4")
+theme_override_styles/hover = SubResource("4")
+theme_override_styles/pressed = SubResource("4")
+text = "测试连接"
+
+[node name="AudioPanel" type="PanelContainer" parent="Scroll/Margin/VBox"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("2")
+
+[node name="AudioVBox" type="VBoxContainer" parent="Scroll/Margin/VBox/AudioPanel"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="AudioTitle" type="Label" parent="Scroll/Margin/VBox/AudioPanel/AudioVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.203922, 0.164706, 0.121569, 1)
+theme_override_font_sizes/font_size = 20
+text = "背景音乐"
+
+[node name="AudioDesc" type="Label" parent="Scroll/Margin/VBox/AudioPanel/AudioVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.290196, 0.223529, 0.172549, 0.98)
+theme_override_font_sizes/font_size = 13
+text = "控制全局背景音乐的播放与音量，切换页面时不会中断。"
+autowrap_mode = 2
+
+[node name="AudioRow" type="HBoxContainer" parent="Scroll/Margin/VBox/AudioPanel/AudioVBox"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="BgmEnabled" type="CheckButton" parent="Scroll/Margin/VBox/AudioPanel/AudioVBox/AudioRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 1
+text = "播放背景音乐"
+
+[node name="VolumeBox" type="VBoxContainer" parent="Scroll/Margin/VBox/AudioPanel/AudioVBox/AudioRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 6
+
+[node name="VolumeLabel" type="Label" parent="Scroll/Margin/VBox/AudioPanel/AudioVBox/AudioRow/VolumeBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.223529, 0.176471, 0.129412, 1)
+text = "音量"
+
+[node name="BgmVolume" type="HSlider" parent="Scroll/Margin/VBox/AudioPanel/AudioVBox/AudioRow/VolumeBox"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+min_value = 0.0
+max_value = 1.0
+step = 0.01
+value = 0.72
+
+[node name="ActionRow" type="HBoxContainer" parent="Scroll/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="BtnSave" type="Button" parent="Scroll/Margin/VBox/ActionRow"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(156, 60)
+theme_override_colors/font_color = Color(0.301961, 0.207843, 0.145098, 1)
+theme_override_styles/normal = SubResource("4")
+theme_override_styles/hover = SubResource("4")
+theme_override_styles/pressed = SubResource("4")
+text = "保存设置"
+
+[node name="BtnReset" type="Button" parent="Scroll/Margin/VBox/ActionRow"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(156, 60)
+theme_override_colors/font_color = Color(0.301961, 0.207843, 0.145098, 1)
+theme_override_styles/normal = SubResource("4")
+theme_override_styles/hover = SubResource("4")
+theme_override_styles/pressed = SubResource("4")
+text = "重置默认"
+
+[node name="BtnResetSave" type="Button" parent="Scroll/Margin/VBox/ActionRow"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(176, 60)
+theme_override_colors/font_color = Color(0.301961, 0.207843, 0.145098, 1)
+theme_override_styles/normal = SubResource("4")
+theme_override_styles/hover = SubResource("4")
+theme_override_styles/pressed = SubResource("4")
+text = "重置存档"
+
+[node name="SettingsStatus" type="Label" parent="Scroll/Margin/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.294118, 0.231373, 0.176471, 0.92)
+theme_override_font_sizes/font_size = 13
+text = ""
+
+[node name="ResetOverlay" type="Control" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Dim" type="ColorRect" parent="ResetOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.176471, 0.141176, 0.105882, 0.38)
+
+[node name="DialogCenter" type="CenterContainer" parent="ResetOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="DialogPanel" type="PanelContainer" parent="ResetOverlay/DialogCenter"]
+layout_mode = 2
+custom_minimum_size = Vector2(460, 0)
+theme_override_styles/panel = SubResource("1")
+
+[node name="DialogVBox" type="VBoxContainer" parent="ResetOverlay/DialogCenter/DialogPanel"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="ResetTitle" type="Label" parent="ResetOverlay/DialogCenter/DialogPanel/DialogVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.203922, 0.164706, 0.121569, 1)
+theme_override_font_sizes/font_size = 24
+text = "要重新开始吗？"
+
+[node name="ResetDesc" type="Label" parent="ResetOverlay/DialogCenter/DialogPanel/DialogVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.270588, 0.219608, 0.164706, 0.96)
+theme_override_font_sizes/font_size = 14
+text = "这会清除当前存档里的家乡、明信片、记忆和进度，然后回到第一次进入时的选家乡页面。模型设置和背景音乐设置会保留。"
+autowrap_mode = 2
+
+[node name="ResetActions" type="HBoxContainer" parent="ResetOverlay/DialogCenter/DialogPanel/DialogVBox"]
+layout_mode = 2
+alignment = 2
+theme_override_constants/separation = 10
+
+[node name="BtnCancelReset" type="Button" parent="ResetOverlay/DialogCenter/DialogPanel/DialogVBox/ResetActions"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(128, 52)
+theme_override_colors/font_color = Color(0.301961, 0.207843, 0.145098, 1)
+theme_override_styles/normal = SubResource("4")
+theme_override_styles/hover = SubResource("4")
+theme_override_styles/pressed = SubResource("4")
+text = "先不重置"
+
+[node name="BtnConfirmReset" type="Button" parent="ResetOverlay/DialogCenter/DialogPanel/DialogVBox/ResetActions"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(156, 52)
+theme_override_colors/font_color = Color(0.301961, 0.207843, 0.145098, 1)
+theme_override_styles/normal = SubResource("3")
+theme_override_styles/hover = SubResource("3")
+theme_override_styles/pressed = SubResource("3")
+text = "确认重置存档"

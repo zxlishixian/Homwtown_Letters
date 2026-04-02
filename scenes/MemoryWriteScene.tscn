@@ -1,0 +1,159 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/memory_write_scene.gd" id="1"]
+
+[sub_resource type="StyleBoxFlat" id="1"]
+bg_color = Color(0.968627, 0.960784, 0.937255, 0.98)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.658824, 0.835294, 0.729412, 0.82)
+corner_radius_top_left = 20
+corner_radius_top_right = 20
+corner_radius_bottom_right = 20
+corner_radius_bottom_left = 20
+content_margin_left = 28.0
+content_margin_top = 24.0
+content_margin_right = 28.0
+content_margin_bottom = 24.0
+
+[sub_resource type="StyleBoxFlat" id="2"]
+bg_color = Color(0.972549, 0.980392, 0.964706, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.686275, 0.796078, 0.921569, 0.72)
+corner_radius_top_left = 14
+corner_radius_top_right = 14
+corner_radius_bottom_right = 14
+corner_radius_bottom_left = 14
+content_margin_left = 14.0
+content_margin_top = 10.0
+content_margin_right = 14.0
+content_margin_bottom = 10.0
+
+[node name="MemoryWriteScene" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1")
+
+[node name="PageRoot" type="MarginContainer" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 22
+theme_override_constants/margin_top = 16
+theme_override_constants/margin_right = 22
+theme_override_constants/margin_bottom = 18
+
+[node name="Center" type="CenterContainer" parent="PageRoot"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+
+[node name="PagePanel" type="PanelContainer" parent="PageRoot/Center"]
+layout_mode = 2
+custom_minimum_size = Vector2(760, 0)
+theme_override_styles/panel = SubResource("1")
+
+[node name="PageVBox" type="VBoxContainer" parent="PageRoot/Center/PagePanel"]
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="TopRow" type="HBoxContainer" parent="PageRoot/Center/PagePanel/PageVBox"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="BtnBack" type="Button" parent="PageRoot/Center/PagePanel/PageVBox/TopRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(96, 42)
+layout_mode = 2
+text = "返回"
+
+[node name="TopText" type="VBoxContainer" parent="PageRoot/Center/PagePanel/PageVBox/TopRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="Title" type="Label" parent="PageRoot/Center/PagePanel/PageVBox/TopRow/TopText"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.21, 0.17, 0.12, 1)
+theme_override_font_sizes/font_size = 30
+text = "记下一件小事"
+
+[node name="Desc" type="Label" parent="PageRoot/Center/PagePanel/PageVBox/TopRow/TopText"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.4, 0.32, 0.24, 0.84)
+theme_override_font_sizes/font_size = 14
+text = "把今天突然想起的一个画面、气味、声音，安静地留下来。"
+autowrap_mode = 2
+
+[node name="FormPanel" type="PanelContainer" parent="PageRoot/Center/PagePanel/PageVBox"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("2")
+
+[node name="FormVBox" type="VBoxContainer" parent="PageRoot/Center/PagePanel/PageVBox/FormPanel"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="MemoryInput" type="TextEdit" parent="PageRoot/Center/PagePanel/PageVBox/FormPanel/FormVBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 240)
+placeholder_text = "写下你真的记得的一件小事。可以是一阵风、一句方言、一块冰棍掉在地上，也可以是一张想留下来的画面。"
+
+[node name="TagsInput" type="LineEdit" parent="PageRoot/Center/PagePanel/PageVBox/FormPanel/FormVBox"]
+unique_name_in_owner = true
+placeholder_text = "可选标签，用逗号分隔，例如：夏天, 湖边, 小卖部"
+
+[node name="ImageRow" type="HBoxContainer" parent="PageRoot/Center/PagePanel/PageVBox/FormPanel/FormVBox"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="ImageInput" type="LineEdit" parent="PageRoot/Center/PagePanel/PageVBox/FormPanel/FormVBox/ImageRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "可选图片路径。上传的图片会优先参与之后的画面生成。"
+
+[node name="BtnPickImage" type="Button" parent="PageRoot/Center/PagePanel/PageVBox/FormPanel/FormVBox/ImageRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(112, 42)
+layout_mode = 2
+text = "选择图片"
+
+[node name="Hint" type="Label" parent="PageRoot/Center/PagePanel/PageVBox/FormPanel/FormVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.364706, 0.478431, 0.521569, 0.86)
+theme_override_font_sizes/font_size = 12
+text = "如果附上图片，之后生成明信片时会优先参考图片里的场景、构图和颜色。"
+autowrap_mode = 2
+
+[node name="BtnSaveMemory" type="Button" parent="PageRoot/Center/PagePanel/PageVBox/FormPanel/FormVBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(200, 54)
+layout_mode = 2
+text = "收下这段记忆"
+
+[node name="StatusLabel" type="Label" parent="PageRoot/Center/PagePanel/PageVBox/FormPanel/FormVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.4, 0.32, 0.24, 0.82)
+theme_override_font_sizes/font_size = 13
+text = ""
+
+[node name="ImageDialog" type="FileDialog" parent="."]
+unique_name_in_owner = true
+title = "选择一张记忆图片"
+file_mode = 0
+access = 2
+filters = PackedStringArray("*.png ; PNG", "*.jpg,*.jpeg ; JPEG", "*.webp ; WEBP")

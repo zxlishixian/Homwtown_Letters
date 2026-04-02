@@ -1,0 +1,30 @@
+.DS_Store
+.godot/
+.import/
+.venv/
+
+# Local editor / OS noise
+.vscode/
+.idea/
+
+# Exported builds and archives
+builds/
+dist/
+exports/
+release/
+windows_release/
+macos_release/
+*.zip
+*.dmg
+*.exe
+*.app
+
+# Logs / temp
+*.log
+tmp/
+__pycache__/
+*.pyc
+
+# Backup scene files
+*.bak
+*.bak2

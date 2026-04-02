@@ -1,0 +1,513 @@
+## API 客户端适配层
+## 直接调用 LLM/Image API，当 API Key 未配置时自动回退为本地种子数据
+extends Node
+
+signal request_completed(action: String, result: Dictionary)
+signal request_failed(action: String, error: String)
+signal memory_analysis_completed(memory_id: String, status: String, message: String)
+
+
+# ─── 工具函数 ───
+
+func _has_text_api() -> bool:
+	var s := SettingsManager.get_text_settings()
+	return s.get("apiKey", "") != ""
+
+func _has_image_api() -> bool:
+	var s := SettingsManager.get_image_settings()
+	return s.get("apiKey", "") != ""
+
+func _pick(items: Array, index: int):
+	if items.size() == 0:
+		return null
+	return items[index % items.size()]
+
+
+# ─── 游戏初始化 ───
+
+func init_game(hometown_input: Dictionary, hometown_profile: Dictionary) -> Dictionary:
+	GameState.initialize_game(hometown_input, hometown_profile)
+	return {"ok": true, "data": GameState.to_save_dict()}
+
+
+# ─── 推进一天（核心：LLM 生成或本地回退）───
+
+func next_day(action_id: String = "") -> Dictionary:
+	# 查找行动
+	var action: Dictionary = {}
+	for choice in SeedData.DEFAULT_DAILY_CHOICES:
+		if choice.id == action_id:
+			action = choice
+			break
+
+	GameState.current_day += 1
+	var day_index: int = GameState.current_day
+	var profile: Dictionary = GameState.hometown_profile
+	var letter_context: Array = GameState.letters
+	GameState.refresh_past_self_profile()
+	var past_self_profile: Dictionary = GameState.past_self_profile
+	var image_memory_refs := _recent_image_memory_references()
+
+	# ── 生成每日场景 ──
+	var daily: Dictionary = {}
+	if _has_text_api():
+		var prompt := PromptBuilder.daily_scene_prompt(profile, day_index, action, letter_context, past_self_profile)
+		var llm_result := await LlmService.chat_completion(SettingsManager.get_text_settings(), prompt)
+		if llm_result.get("ok", false):
+			daily = LlmService.parse_json_content(llm_result.get("content", ""))
+
+	# 如果 LLM 失败或未配置，使用本地回退
+	if daily.is_empty():
+		daily = _fallback_daily(profile, day_index, action, past_self_profile)
+
+	daily["dayIndex"] = day_index
+	daily["playerAction"] = action
+	daily["postcardId"] = "postcard-%d-%d" % [day_index, int(Time.get_unix_time_from_system())]
+	daily["timestamp"] = Time.get_datetime_string_from_system()
+
+	# ── 生成明信片文案 ──
+	var postcard_text: Dictionary = {}
+	var retrieval_bundle := await RetrievalLayer.retrieve_place_bundle(
+		GameState.hometown_input,
+		profile,
+		str(daily.get("currentPlace", "")),
+		past_self_profile,
+		day_index
+	)
+	if _has_text_api():
+		var pc_prompt := PromptBuilder.postcard_prompt(
+			profile,
+			daily.get("currentPlace", ""),
+			daily.get("mood", ""),
+			daily.get("weather", ""),
+			daily.get("timeOfDay", ""),
+			daily.get("eventSummary", ""),
+			daily.get("imagePrompt", ""),
+			letter_context,
+			past_self_profile,
+			retrieval_bundle,
+			image_memory_refs,
+		)
+		var pc_result := await LlmService.chat_completion(SettingsManager.get_text_settings(), pc_prompt)
+		if pc_result.get("ok", false):
+			postcard_text = LlmService.parse_json_content(pc_result.get("content", ""))
+
+	if postcard_text.is_empty():
+		postcard_text = _fallback_postcard_text(profile, daily, day_index, past_self_profile, retrieval_bundle)
+
+	# ── 生成明信片图像 ──
+	var image_url := ""
+	var image_result: Dictionary = {}
+	var image_prompt: String = PromptBuilder.image_generation_prompt(
+		profile,
+		daily,
+		postcard_text,
+		past_self_profile,
+		retrieval_bundle,
+		image_memory_refs
+	)
+	if image_prompt != "":
+		image_result = await ImageService.generate_image(SettingsManager.get_image_settings(), image_prompt)
+		image_url = str(image_result.get("imageUrl", ""))
+
+	if image_url == "":
+		var normalized_image_settings := ImageService.normalize_image_settings(SettingsManager.get_image_settings())
+		image_result = {
+			"requestedSize": ImageService.resolve_requested_size(normalized_image_settings),
+			"effectiveSize": ImageService.resolve_requested_size(normalized_image_settings),
+			"usedSizeFallback": false,
+		}
+		image_url = ImageService._fallback_svg(image_prompt if image_prompt != "" else daily.get("currentPlace", "故乡"))
+
+	# ── 缓存图片到本地 user://postcards/ ──
+	var postcard_id: String = daily.get("postcardId", "")
+	var image_path := ""
+	var cached_image_width := 0
+	var cached_image_height := 0
+	if image_url != "" and not image_url.begins_with("data:image/svg"):
+		image_path = await _cache_image(image_url, postcard_id)
+		var cached_dimensions := _inspect_cached_image(image_path)
+		cached_image_width = int(cached_dimensions.get("width", 0))
+		cached_image_height = int(cached_dimensions.get("height", 0))
+
+	# ── 组装明信片 ──
+	var postcard := {
+		"id": daily.get("postcardId", ""),
+		"date": Time.get_datetime_string_from_system(),
+		"title": postcard_text.get("title", ""),
+		"body": postcard_text.get("body", ""),
+		"text_content": postcard_text.get("body", ""),
+		"place": daily.get("currentPlace", ""),
+		"location": daily.get("currentPlace", ""),
+		"mood": daily.get("mood", ""),
+		"timeOfDay": daily.get("timeOfDay", ""),
+		"weather": daily.get("weather", ""),
+		"tags": postcard_text.get("tags", [daily.get("currentPlace", ""), daily.get("mood", "")]),
+		"imagePrompt": image_prompt,
+		"imageUrl": image_url,
+		"image_url": image_url,
+		"imagePath": image_path,
+		"image_path": image_path,
+		"requested_image_size": str(image_result.get("requestedSize", "")),
+		"effective_image_size": str(image_result.get("effectiveSize", "")),
+		"used_size_fallback": bool(image_result.get("usedSizeFallback", false)),
+		"size_fallback_reason": str(image_result.get("sizeFallbackReason", "")),
+		"cached_image_width": cached_image_width,
+		"cached_image_height": cached_image_height,
+		"createdAt": Time.get_datetime_string_from_system(),
+		"source": "generated",
+		"retrievalSummary": retrieval_bundle.get("scene_summary", ""),
+	}
+
+	# ── 更新 GameState ──
+	GameState.latest_daily = daily
+	GameState.add_postcard(postcard, true)
+	GameState._update_preferences(action)
+	GameState._unlock_places_for_day(action)
+	SaveManager.save_game()
+	GameState.day_advanced.emit(day_index)
+	GameState.state_changed.emit()
+
+	request_completed.emit("next_day", {"daily_state": daily, "postcard": postcard})
+	return {"ok": true, "data": {"daily_state": daily, "postcard": postcard}}
+
+
+func save_letter(entry: Dictionary) -> Dictionary:
+	var letter := {
+		"id": "letter-%d" % int(Time.get_unix_time_from_system()),
+		"text": str(entry.get("text", "")).strip_edges(),
+		"recommended_place": str(entry.get("recommended_place", "")).strip_edges(),
+		"mood": str(entry.get("mood", "")).strip_edges(),
+		"suggestion": str(entry.get("suggestion", "")).strip_edges(),
+		"timestamp": Time.get_datetime_string_from_system(),
+	}
+	GameState.add_letter(letter)
+	return {"ok": true, "data": letter}
+
+
+func save_memory(entry: Dictionary) -> Dictionary:
+	var current_profile: Dictionary = GameState.past_self_profile
+	if current_profile.is_empty() and not GameState.memories.is_empty():
+		GameState.refresh_past_self_profile()
+		current_profile = GameState.past_self_profile
+
+	var fingerprint := _memory_fingerprint(entry)
+	if GameState.has_recent_memory_fingerprint(fingerprint):
+		return {"ok": false, "error": "这段记忆刚刚已经收下了。"}
+
+	var memory_seed := {
+		"id": "memory-%d" % int(Time.get_unix_time_from_system()),
+		"text": str(entry.get("text", "")).strip_edges(),
+		"tags": entry.get("tags", []),
+		"keywords": entry.get("keywords", []),
+		"optional_image": str(entry.get("optional_image", "")).strip_edges(),
+		"image_memory": str(entry.get("image_memory", entry.get("optional_image", ""))).strip_edges(),
+		"optional_video": str(entry.get("optional_video", "")).strip_edges(),
+		"optional_audio": str(entry.get("optional_audio", "")).strip_edges(),
+		"location_hint": str(entry.get("location_hint", entry.get("location", ""))).strip_edges(),
+		"emotion_hint": str(entry.get("emotion_hint", entry.get("emotion", ""))).strip_edges(),
+		"timestamp": Time.get_datetime_string_from_system(),
+		"day_recorded": GameState.current_day,
+		"analysis_status": "pending_analysis",
+		"pending_analysis": true,
+		"fingerprint": fingerprint,
+	}
+	memory_seed["analysis_result"] = {}
+	var memory := MemoryStore.normalize_memory_input(memory_seed, GameState.current_day, GameState.hometown_profile)
+	memory["analysis_status"] = "pending_analysis"
+	memory["pending_analysis"] = true
+	GameState.add_memory(memory)
+	_begin_memory_analysis(memory, current_profile)
+	return {"ok": true, "data": memory}
+
+
+func _begin_memory_analysis(memory: Dictionary, current_profile: Dictionary) -> void:
+	_run_memory_analysis(memory, current_profile)
+
+
+func _run_memory_analysis(memory: Dictionary, current_profile: Dictionary) -> void:
+	var analysis_result := await MemoryInterpreterLLM.analyze_memory(memory, GameState.hometown_profile, current_profile)
+	if analysis_result.is_empty():
+		GameState.update_memory_analysis(str(memory.get("id", "")), {}, "analysis_failed")
+		memory_analysis_completed.emit(str(memory.get("id", "")), "analysis_failed", "这段记忆先收好了，整理时出了一点小差错。")
+		return
+	GameState.update_memory_analysis(str(memory.get("id", "")), analysis_result, "analysis_complete")
+	memory_analysis_completed.emit(str(memory.get("id", "")), "analysis_complete", "这段记忆已经慢慢收进记忆册了。")
+
+
+func _memory_fingerprint(entry: Dictionary) -> String:
+	var text: String = str(entry.get("text", "")).strip_edges()
+	var tags: Array = entry.get("tags", [])
+	var image: String = str(entry.get("optional_image", "")).strip_edges()
+	return "%s|%s|%s" % [text, ",".join(tags), image]
+
+
+func _recent_image_memory_references() -> Array:
+	var refs: Array = []
+	for memory in GameState.memories:
+		var image_path := str(memory.get("image_memory", memory.get("optional_image", ""))).strip_edges()
+		if image_path == "":
+			continue
+		var analysis: Dictionary = memory.get("analysis_result", {})
+		refs.append({
+			"path": image_path,
+			"summary": str(analysis.get("summary", memory.get("text", ""))).strip_edges(),
+			"visual_clues": analysis.get("visual_clues", memory.get("visual_elements", [])),
+			"place_candidates": analysis.get("place_candidates", []),
+		})
+		if refs.size() >= 3:
+			break
+	return refs
+
+
+# ─── 解析家乡上下文（纯本地） ───
+
+func resolve_hometown(input: Dictionary) -> Dictionary:
+	var context := HometownResolver.resolve(input)
+	return {"ok": true, "data": context}
+
+
+# ─── 生成家乡档案（LLM 或回退） ───
+
+func generate_profile(input: Dictionary, context: Dictionary) -> Dictionary:
+	if _has_text_api():
+		var prompt := PromptBuilder.hometown_profile_prompt(input, context)
+		var llm_result := await LlmService.chat_completion(SettingsManager.get_text_settings(), prompt)
+		if llm_result.get("ok", false):
+			var parsed := LlmService.parse_json_content(llm_result.get("content", ""))
+			if not parsed.is_empty() and parsed.has("hometownName"):
+				return {"ok": true, "data": parsed}
+
+	# 回退：基于 context 构建默认档案
+	var fallback := _build_fallback_profile(input, context)
+	return {"ok": true, "data": fallback}
+
+
+# ─── 设置读写（使用 SettingsManager 本地存储） ───
+
+func get_settings() -> Dictionary:
+	return {"ok": true, "data": SettingsManager.get_all()}
+
+func save_settings(settings: Dictionary) -> Dictionary:
+	SettingsManager.save_all(settings)
+	return {"ok": true, "data": SettingsManager.get_all()}
+
+func _default_settings() -> Dictionary:
+	return SettingsManager.get_all()
+
+
+# ─── 测试连通性 ───
+
+func test_text_model() -> Dictionary:
+	return await LlmService.test_connection(SettingsManager.get_text_settings())
+
+func test_image_model() -> Dictionary:
+	return await ImageService.test_connection(SettingsManager.get_image_settings())
+
+
+# ─── 本地回退逻辑 ───
+
+func _fallback_daily(profile: Dictionary, day_index: int, action: Dictionary, past_self_profile: Dictionary = {}) -> Dictionary:
+	var places: Array = profile.get("placesForDailyScenes", [])
+	var place = _pick_biased_place(places, day_index - 1, past_self_profile)
+	var place_name: String = place.get("name", "故乡") if place is Dictionary else "故乡"
+
+	var culture_items: Array = profile.get("localCulture", [])
+	var dialect_hints: Array = profile.get("dialectHints", [])
+	var cultural_snippet := ""
+	if culture_items.size() > 0:
+		cultural_snippet = culture_items[(day_index - 1) % culture_items.size()]
+
+	return {
+		"weather": _pick(SeedData.WEATHERS, day_index + 1),
+		"season": _pick(SeedData.SEASONS, day_index + 2),
+		"timeOfDay": _pick_biased_value(SeedData.TIMES_OF_DAY, day_index + 3, past_self_profile.get("time_biases", [])),
+		"currentPlace": place_name,
+		"mood": _pick_biased_value(SeedData.MOODS, day_index + 4, past_self_profile.get("emotional_tones", [])),
+		"eventSummary": _pick(SeedData.DAILY_EVENT_SEEDS, day_index + 1),
+		"culturalSnippet": cultural_snippet,
+		"imagePrompt": "%s，bright summer daytime，small town in southern China，lake side，pixel art 2D RPG，light and fresh atmosphere，daily life scene，soft sunlight，gentle breeze，轻微俯视角，环境优先，带湖边护栏、小船、南方绿植、小卖部冰柜、电线杆电线，人物自然走动或坐着，避免夜晚怀旧风" % place_name,
+	}
+
+
+func _fallback_postcard_text(profile: Dictionary, daily: Dictionary, day_index: int,
+		past_self_profile: Dictionary = {}, retrieval_bundle: Dictionary = {}) -> Dictionary:
+	var place: String = daily.get("currentPlace", "故乡")
+	var idx := day_index - 1
+	var scene_attention: Array = past_self_profile.get("scene_attention", [])
+	var attention_hint := ""
+	if not scene_attention.is_empty():
+		attention_hint = str(scene_attention[0].get("name", ""))
+	var retrieval_hint := str(retrieval_bundle.get("scene_summary", "")).left(46)
+	return {
+		"title": _pick(SeedData.POSTCARD_THEME_SEEDS, idx),
+		"body": "%s%s%s" % [
+			_pick(SeedData.POSTCARD_BODY_SEEDS, idx),
+			(" 它让我更注意到%s。" % attention_hint) if attention_hint != "" else "",
+			(" " + retrieval_hint) if retrieval_hint != "" else "",
+		],
+		"tags": [place, daily.get("mood", ""), daily.get("timeOfDay", "")],
+		"imagePrompt": PromptBuilder.image_generation_prompt(
+			profile,
+			daily,
+			{"title": "", "body": "", "tags": []},
+			past_self_profile,
+			retrieval_bundle,
+			_recent_image_memory_references()
+		),
+	}
+
+
+func _pick_biased_place(places: Array, index: int, past_self_profile: Dictionary):
+	if places.is_empty():
+		return null
+	var affinities: Array = past_self_profile.get("latent_place_affinities", [])
+	if not affinities.is_empty():
+		for affinity in affinities:
+			var name := str(affinity.get("name", ""))
+			for place in places:
+				if str(place.get("name", "")).contains(name):
+					return place
+	@warning_ignore("unsafe_property_access")
+	return places[index % places.size()]
+
+
+func _pick_biased_value(options: Array, index: int, weighted_items: Array):
+	if options.is_empty():
+		return ""
+	if not weighted_items.is_empty():
+		var hint := str(weighted_items[0].get("name", ""))
+		for option in options:
+			if str(option).contains(hint) or hint.contains(str(option)):
+				return option
+	return _pick(options, index)
+
+
+func _build_fallback_profile(input: Dictionary, context: Dictionary) -> Dictionary:
+	var hometown_name: String = context.get("hometownName",
+		input.get("province", "").replace("省", "") + input.get("city", "").replace("市", "") + input.get("county", ""))
+
+	if context.get("seedMatched", false):
+		return SeedData.DEFAULT_HOMETOWN_PROFILE.duplicate(true)
+
+	var landmarks: Array = context.get("landmarks", [])
+	var customs: Array = context.get("customs", [])
+	var culture_kw: Array = context.get("cultureKeywords", [])
+	var atmosphere: Array = context.get("atmosphereStyle", [])
+
+	var all_tags: Array = []
+	all_tags.append_array(culture_kw)
+	all_tags.append_array(landmarks)
+	var memory_tags: Array = []
+	var seen := {}
+	for tag in all_tags:
+		if not seen.has(tag):
+			seen[tag] = true
+			memory_tags.append(tag)
+		if memory_tags.size() >= 8:
+			break
+
+	return {
+		"hometownName": hometown_name,
+		"province": input.get("province", ""),
+		"city": input.get("city", ""),
+		"county": input.get("county", ""),
+		"shortDescription": "%s像一封慢慢写着的旧信，街巷、学校和晚灯把熟悉的日常留在原地，等你隔着时间回望。" % input.get("county", "故乡"),
+		"atmosphereKeywords": (atmosphere + culture_kw).slice(0, 6),
+		"landmarks": landmarks,
+		"placesForDailyScenes": SeedData.DEFAULT_HOMETOWN_PROFILE.get("placesForDailyScenes", []),
+		"localCulture": SeedData.DEFAULT_HOMETOWN_PROFILE.get("localCulture", []),
+		"dialectHints": SeedData.DEFAULT_HOMETOWN_PROFILE.get("dialectHints", []),
+		"postcardThemes": SeedData.DEFAULT_HOMETOWN_PROFILE.get("postcardThemes", []),
+		"visualStyleHints": SeedData.DEFAULT_HOMETOWN_PROFILE.get("visualStyleHints", []),
+		"memoryTags": memory_tags,
+	}
+
+
+# ─── 图片本地缓存 ───
+
+func _ensure_postcards_dir() -> void:
+	var dir := DirAccess.open("user://")
+	if dir and not dir.dir_exists("postcards"):
+		dir.make_dir("postcards")
+
+
+func _cache_image(image_source: String, postcard_id: String) -> String:
+	_ensure_postcards_dir()
+	var save_path := "user://postcards/%s.png" % postcard_id
+
+	# base64 data URL → 解码保存
+	if image_source.begins_with("data:image/png;base64,"):
+		var b64_data := image_source.substr(len("data:image/png;base64,"))
+		var raw := Marshalls.base64_to_raw(b64_data)
+		if raw.size() == 0:
+			return ""
+		var image := Image.new()
+		if image.load_png_from_buffer(raw) == OK:
+			image.save_png(save_path)
+			return save_path
+		return ""
+
+	if image_source.begins_with("data:image"):
+		# 其他 base64 格式，尝试通用处理
+		var comma_pos := image_source.find(",")
+		if comma_pos < 0:
+			return ""
+		var b64_data := image_source.substr(comma_pos + 1)
+		var raw := Marshalls.base64_to_raw(b64_data)
+		if raw.size() == 0:
+			return ""
+		var image := Image.new()
+		if image.load_png_from_buffer(raw) == OK:
+			image.save_png(save_path)
+			return save_path
+		if image.load_jpg_from_buffer(raw) == OK:
+			image.save_png(save_path)
+			return save_path
+		return ""
+
+	# HTTP URL → 下载保存
+	if image_source.begins_with("http"):
+		var http := HTTPRequest.new()
+		http.timeout = 60
+		add_child(http)
+		var err := http.request(image_source)
+		if err != OK:
+			http.queue_free()
+			return ""
+		var response: Array = await http.request_completed
+		http.queue_free()
+		var status_code: int = response[1]
+		var body: PackedByteArray = response[3]
+		if status_code != 200 or body.size() == 0:
+			return ""
+		var image := Image.new()
+		if image.load_png_from_buffer(body) == OK:
+			image.save_png(save_path)
+			return save_path
+		if image.load_jpg_from_buffer(body) == OK:
+			image.save_png(save_path)
+			return save_path
+		if image.load_webp_from_buffer(body) == OK:
+			image.save_png(save_path)
+			return save_path
+		return ""
+
+	return ""
+
+
+func _inspect_cached_image(image_path: String) -> Dictionary:
+	if image_path == "":
+		return {}
+	var local_path := image_path
+	if local_path.begins_with("user://"):
+		local_path = ProjectSettings.globalize_path(local_path)
+	if not FileAccess.file_exists(local_path):
+		return {}
+	var image := Image.new()
+	if image.load(local_path) != OK:
+		return {}
+	return {
+		"width": image.get_width(),
+		"height": image.get_height(),
+	}

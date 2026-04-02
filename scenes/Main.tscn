@@ -1,0 +1,189 @@
+[gd_scene load_steps=12 format=3]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="1"]
+[ext_resource type="Texture2D" path="res://art/nav_button_base.png" id="2"]
+[ext_resource type="Texture2D" path="res://art/icon_mailbox.png" id="3"]
+
+[sub_resource type="StyleBoxEmpty" id="1"]
+
+[sub_resource type="StyleBoxFlat" id="2"]
+bg_color = Color(0.968627, 0.960784, 0.937255, 0.94)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.658824, 0.835294, 0.729412, 0.86)
+corner_radius_top_left = 20
+corner_radius_top_right = 20
+corner_radius_bottom_right = 20
+corner_radius_bottom_left = 20
+content_margin_left = 18.0
+content_margin_top = 14.0
+content_margin_right = 18.0
+content_margin_bottom = 14.0
+
+[sub_resource type="StyleBoxTexture" id="3"]
+texture = ExtResource("2")
+content_margin_left = 22.0
+content_margin_top = 12.0
+content_margin_right = 22.0
+content_margin_bottom = 12.0
+
+[sub_resource type="StyleBoxTexture" id="4"]
+texture = ExtResource("2")
+content_margin_left = 22.0
+content_margin_top = 12.0
+content_margin_right = 22.0
+content_margin_bottom = 12.0
+modulate_color = Color(1, 1, 1, 0.96)
+
+[sub_resource type="StyleBoxTexture" id="5"]
+texture = ExtResource("2")
+content_margin_left = 22.0
+content_margin_top = 12.0
+content_margin_right = 22.0
+content_margin_bottom = 12.0
+modulate_color = Color(0.9, 0.88, 0.82, 1)
+
+[node name="Main" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1")
+
+[node name="BgFill" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.968627, 0.960784, 0.937255, 1)
+
+[node name="ScreenMargin" type="MarginContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 24
+theme_override_constants/margin_top = 18
+theme_override_constants/margin_right = 24
+theme_override_constants/margin_bottom = 18
+
+[node name="VBox" type="VBoxContainer" parent="ScreenMargin"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_constants/separation = 14
+
+[node name="HeaderPanel" type="PanelContainer" parent="ScreenMargin/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 96)
+theme_override_styles/panel = SubResource("2")
+
+[node name="HeaderRow" type="HBoxContainer" parent="ScreenMargin/VBox/HeaderPanel"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 18
+
+[node name="LeftArea" type="CenterContainer" parent="ScreenMargin/VBox/HeaderPanel/HeaderRow"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(136, 76)
+
+[node name="MailboxButtonContainer" type="MarginContainer" parent="ScreenMargin/VBox/HeaderPanel/HeaderRow/LeftArea"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(96, 76)
+theme_override_constants/margin_left = 8
+theme_override_constants/margin_right = 8
+theme_override_constants/margin_top = 4
+theme_override_constants/margin_bottom = 4
+
+[node name="BtnMailbox" type="TextureButton" parent="ScreenMargin/VBox/HeaderPanel/HeaderRow/LeftArea/MailboxButtonContainer"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(76, 76)
+layout_mode = 2
+texture_normal = ExtResource("3")
+ignore_texture_size = true
+stretch_mode = 5
+
+[node name="TitleBox" type="VBoxContainer" parent="ScreenMargin/VBox/HeaderPanel/HeaderRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 2
+
+[node name="GameTitle" type="Label" parent="ScreenMargin/VBox/HeaderPanel/HeaderRow/TitleBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.21, 0.17, 0.12, 1)
+theme_override_font_sizes/font_size = 24
+text = "故乡来信"
+
+[node name="GameSubtitle" type="Label" parent="ScreenMargin/VBox/HeaderPanel/HeaderRow/TitleBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.4, 0.32, 0.24, 0.78)
+theme_override_colors/font_color = Color(0.364706, 0.478431, 0.521569, 0.86)
+theme_override_font_sizes/font_size = 12
+text = "桌上的每一张明信片，都来自过去留下的自己。"
+
+[node name="NavRow" type="HBoxContainer" parent="ScreenMargin/VBox/HeaderPanel/HeaderRow"]
+layout_mode = 2
+size_flags_horizontal = 8
+alignment = 2
+theme_override_constants/separation = 10
+
+[node name="BtnWriteLetter" type="Button" parent="ScreenMargin/VBox/HeaderPanel/HeaderRow/NavRow"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(116, 52)
+theme_override_colors/font_color = Color(0.21, 0.17, 0.12, 1)
+theme_override_styles/normal = SubResource("3")
+theme_override_styles/hover = SubResource("4")
+theme_override_styles/pressed = SubResource("5")
+theme_override_styles/focus = SubResource("1")
+text = "写信"
+
+[node name="BtnPostcards" type="Button" parent="ScreenMargin/VBox/HeaderPanel/HeaderRow/NavRow"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(116, 52)
+theme_override_colors/font_color = Color(0.21, 0.17, 0.12, 1)
+theme_override_styles/normal = SubResource("3")
+theme_override_styles/hover = SubResource("4")
+theme_override_styles/pressed = SubResource("5")
+theme_override_styles/focus = SubResource("1")
+text = "明信片"
+
+[node name="BtnMemory" type="Button" parent="ScreenMargin/VBox/HeaderPanel/HeaderRow/NavRow"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(106, 52)
+theme_override_colors/font_color = Color(0.21, 0.17, 0.12, 1)
+theme_override_styles/normal = SubResource("3")
+theme_override_styles/hover = SubResource("4")
+theme_override_styles/pressed = SubResource("5")
+theme_override_styles/focus = SubResource("1")
+text = "记忆"
+
+[node name="BtnSettings" type="Button" parent="ScreenMargin/VBox/HeaderPanel/HeaderRow/NavRow"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(106, 52)
+theme_override_colors/font_color = Color(0.21, 0.17, 0.12, 1)
+theme_override_styles/normal = SubResource("3")
+theme_override_styles/hover = SubResource("4")
+theme_override_styles/pressed = SubResource("5")
+theme_override_styles/focus = SubResource("1")
+text = "设置"
+
+[node name="ContentArea" type="Control" parent="ScreenMargin/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
