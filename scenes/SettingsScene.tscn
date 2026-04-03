@@ -425,6 +425,96 @@ max_value = 1.0
 step = 0.01
 value = 0.72
 
+[node name="BackendPanel" type="PanelContainer" parent="Scroll/Margin/VBox"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("2")
+
+[node name="BackendVBox" type="VBoxContainer" parent="Scroll/Margin/VBox/BackendPanel"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="BackendTitle" type="Label" parent="Scroll/Margin/VBox/BackendPanel/BackendVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.203922, 0.164706, 0.121569, 1)
+theme_override_font_sizes/font_size = 20
+text = "故乡 Agent"
+
+[node name="BackendDesc" type="Label" parent="Scroll/Margin/VBox/BackendPanel/BackendVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.290196, 0.223529, 0.172549, 0.98)
+theme_override_font_sizes/font_size = 13
+text = "这里控制后台的故乡成长系统。它会在后台整理记忆、积累故乡证据，并让明信片越来越像真实家乡。"
+autowrap_mode = 2
+
+[node name="BackendGrid" type="GridContainer" parent="Scroll/Margin/VBox/BackendPanel/BackendVBox"]
+layout_mode = 2
+columns = 2
+theme_override_constants/h_separation = 12
+theme_override_constants/v_separation = 10
+
+[node name="BackendEnabledLabel" type="Label" parent="Scroll/Margin/VBox/BackendPanel/BackendVBox/BackendGrid"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.2, 0.16, 0.12, 1)
+text = "启用 Agent"
+
+[node name="BackendEnabled" type="CheckButton" parent="Scroll/Margin/VBox/BackendPanel/BackendVBox/BackendGrid"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "在后台运行故乡成长系统"
+
+[node name="BackendBaseUrlLabel" type="Label" parent="Scroll/Margin/VBox/BackendPanel/BackendVBox/BackendGrid"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.2, 0.16, 0.12, 1)
+text = "后端地址"
+
+[node name="BackendBaseUrl" type="LineEdit" parent="Scroll/Margin/VBox/BackendPanel/BackendVBox/BackendGrid"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(260, 38)
+
+[node name="BackendUserIdLabel" type="Label" parent="Scroll/Margin/VBox/BackendPanel/BackendVBox/BackendGrid"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.2, 0.16, 0.12, 1)
+text = "开发者 User ID"
+
+[node name="BackendUserId" type="LineEdit" parent="Scroll/Margin/VBox/BackendPanel/BackendVBox/BackendGrid"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(260, 38)
+
+[node name="BackendStatus" type="Label" parent="Scroll/Margin/VBox/BackendPanel/BackendVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.25098, 0.219608, 0.176471, 1)
+theme_override_font_sizes/font_size = 12
+text = "还没有检查 Agent 状态。"
+autowrap_mode = 2
+
+[node name="BackendBtnRow" type="HBoxContainer" parent="Scroll/Margin/VBox/BackendPanel/BackendVBox"]
+layout_mode = 2
+alignment = 2
+theme_override_constants/separation = 8
+
+[node name="BtnCheckBackend" type="Button" parent="Scroll/Margin/VBox/BackendPanel/BackendVBox/BackendBtnRow"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(146, 48)
+theme_override_colors/font_color = Color(0.301961, 0.207843, 0.145098, 1)
+theme_override_styles/normal = SubResource("4")
+theme_override_styles/hover = SubResource("4")
+theme_override_styles/pressed = SubResource("4")
+text = "检查 Agent"
+
+[node name="BtnOpenAgentDebug" type="Button" parent="Scroll/Margin/VBox/BackendPanel/BackendVBox/BackendBtnRow"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(160, 48)
+theme_override_colors/font_color = Color(0.301961, 0.207843, 0.145098, 1)
+theme_override_styles/normal = SubResource("4")
+theme_override_styles/hover = SubResource("4")
+theme_override_styles/pressed = SubResource("4")
+text = "打开观察页"
+
 [node name="ActionRow" type="HBoxContainer" parent="Scroll/Margin/VBox"]
 layout_mode = 2
 theme_override_constants/separation = 12

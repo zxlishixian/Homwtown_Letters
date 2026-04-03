@@ -1,5 +1,9 @@
 ## Prompt 模板构建器
-## 为 LLM 构造 hometown_profile / daily_scene / postcard 三类 prompt
+## 为 LLM 构造 hometown_profile / daily_scene / postcard 三类 prompt。
+## Phase 1 之后：
+## - PromptBuilder 主要负责“格式化”；
+## - world model / evidence / fusion / generation_context 的主导权在后端；
+## - 旧接口保留，用于 backend 不可用时的 fallback。
 class_name PromptBuilder
 
 
@@ -260,6 +264,26 @@ static func postcard_prompt(profile: Dictionary, current_place: String, mood: St
 	)
 
 
+static func postcard_prompt_from_context(profile: Dictionary, daily: Dictionary, letters: Array,
+		generation_context: Dictionary, image_memory_refs: Array = []) -> String:
+	# 新主路径：消费后端 generation_context，再兼容映射到现有 postcard prompt 结构。
+	var text_context: Dictionary = generation_context.get("text_context", {})
+	var retrieval_bundle := _generation_context_to_retrieval_bundle(generation_context)
+	return postcard_prompt(
+		profile,
+		str(text_context.get("current_place", daily.get("currentPlace", ""))),
+		str(daily.get("mood", "")),
+		str(daily.get("weather", "")),
+		str(daily.get("timeOfDay", "")),
+		str(daily.get("eventSummary", "")),
+		str(daily.get("imagePrompt", "")),
+		letters,
+		text_context.get("past_self_profile", {}),
+		retrieval_bundle,
+		image_memory_refs,
+	)
+
+
 static func image_generation_prompt(profile: Dictionary, daily: Dictionary, postcard_text: Dictionary,
 		past_self_profile: Dictionary = {}, retrieval_bundle: Dictionary = {}, image_memory_refs: Array = []) -> String:
 	var visual_hints: Array = profile.get("visualStyleHints", [])
@@ -303,3 +327,208 @@ static func image_generation_prompt(profile: Dictionary, daily: Dictionary, post
 		+ "- 可以参考 Stardew Valley 和 To The Moon 的游戏场景组织方式，但整体情绪必须更明亮、更小清新、更像童年夏天\n"
 		+ "- 不要使用 chibi、cute style、cartoon style、oil painting、vintage、sepia、cinematic lighting、film grain、old postcard stain、摄影镜头语言、广角风景构图、夜晚怀旧灯光\n"
 	)
+
+
+static func image_generation_prompt_from_context(profile: Dictionary, daily: Dictionary, postcard_text: Dictionary,
+		generation_context: Dictionary, image_memory_refs: Array = []) -> String:
+	# 新主路径：消费后端 generation_context，并把证据进一步翻译成可画的细节约束。
+	var text_context: Dictionary = generation_context.get("text_context", {})
+	var retrieval_bundle := _generation_context_to_retrieval_bundle(generation_context)
+	var base_prompt := image_generation_prompt(
+		profile,
+		daily,
+		postcard_text,
+		text_context.get("past_self_profile", {}),
+		retrieval_bundle,
+		image_memory_refs,
+	)
+	var visual_block := _visual_evidence_prompt_block(generation_context)
+	if visual_block == "":
+		return base_prompt
+	return base_prompt + "\n" + visual_block
+
+
+static func _generation_context_to_retrieval_bundle(generation_context: Dictionary) -> Dictionary:
+	# 兼容桥接函数：
+	# 在 Phase 1 里让 generation_context 能喂给旧 prompt 结构；
+	# 这里不是新的主业务模型，只是为了保持现有前端生成链稳定。
+	var text_context: Dictionary = generation_context.get("text_context", {})
+	var image_context: Dictionary = generation_context.get("image_context", {})
+	var prompt_context: Dictionary = generation_context.get("prompt_context", {})
+	var base_profile: Dictionary = text_context.get("base_profile", {})
+	var current_scene: Array = text_context.get("current_scene_evidence", [])
+	var nearby_scene: Array = text_context.get("nearby_scene_evidence", [])
+	var remote_text_snippets: Array = []
+	var evidence_sources: Array = []
+	for item in current_scene:
+		if item is Dictionary:
+			var snippet := str(item.get("snippet", item.get("title", ""))).strip_edges()
+			if snippet != "":
+				remote_text_snippets.append(snippet)
+			var source := str(item.get("source_hint", item.get("source", ""))).strip_edges()
+			if source != "" and not evidence_sources.has(source):
+				evidence_sources.append(source)
+	for item in nearby_scene:
+		if item is Dictionary:
+			var snippet := str(item.get("snippet", item.get("title", ""))).strip_edges()
+			if snippet != "":
+				remote_text_snippets.append(snippet)
+	var local_facts: Array = []
+	var hometown_name := str(base_profile.get("hometown_name", "")).strip_edges()
+	var current_place := str(text_context.get("current_place", "")).strip_edges()
+	if hometown_name != "" and current_place != "":
+		local_facts.append("%s属于%s的日常生活场景" % [current_place, hometown_name])
+	var geo := " ".join([
+		str(base_profile.get("province", "")).strip_edges(),
+		str(base_profile.get("city", "")).strip_edges(),
+		str(base_profile.get("county", "")).strip_edges(),
+	]).strip_edges()
+	if geo != "":
+		local_facts.append("地点背景来自%s" % geo)
+	return {
+		"place_name": current_place,
+		"local_facts": local_facts,
+		"local_visual_cues": [],
+		"life_cues": [],
+		"memory_resonance": prompt_context.get("memory_decides_what", []),
+		"remote_text_snippets": remote_text_snippets,
+		"remote_photo_refs": image_context.get("image_evidence", []),
+		"evidence_sources": evidence_sources,
+		"scene_summary": "证据更像%s；最近记忆在写%s；长期画像决定语气是%s。" % [
+			"、".join(remote_text_snippets.slice(0, mini(remote_text_snippets.size(), 2))),
+			"、".join(prompt_context.get("memory_decides_what", [])),
+			str(prompt_context.get("profile_decides_how", "")),
+		],
+	}
+
+
+static func _visual_evidence_prompt_block(generation_context: Dictionary) -> String:
+	var text_context: Dictionary = generation_context.get("text_context", {})
+	var image_context: Dictionary = generation_context.get("image_context", {})
+	var prompt_context: Dictionary = generation_context.get("prompt_context", {})
+	var current_scene: Array = text_context.get("current_scene_evidence", [])
+	var nearby_scene: Array = text_context.get("nearby_scene_evidence", [])
+	var image_evidence: Array = image_context.get("image_evidence", [])
+	var image_refs: Array = image_context.get("image_memory_refs", [])
+	var scene_elements := _collect_visual_terms(current_scene + nearby_scene, [
+		"护栏", "栏杆", "台阶", "小店", "店铺", "招牌", "电线杆", "电线", "桥", "桥头",
+		"步道", "堤岸", "湖面", "小船", "校门", "横幅", "塑料椅子", "冰柜", "路口", "吊桥",
+		"树影", "绿植", "台阶口", "码头", "坡道", "石阶",
+	])
+	var foreground_elements := _collect_visual_terms(current_scene + nearby_scene + image_evidence, [
+		"护栏", "栏杆", "台阶", "电线杆", "电线", "招牌", "小店", "店铺", "冰柜", "塑料椅子",
+		"路边", "路口", "桥栏", "树影", "坡道", "石阶",
+	])
+	var light_cues := _collect_visual_terms(current_scene + image_evidence, [
+		"阳光", "日光", "反光", "发亮", "亮", "雾气", "水汽", "阴影", "树影", "光线",
+		"清亮", "潮湿", "雾", "柔光", "晒", "照在水面",
+	])
+	var spatial_cues := _collect_visual_terms(current_scene + nearby_scene, [
+		"湖边", "路口", "桥边", "堤岸", "步道", "校门口", "街口", "吊桥", "岸边", "水边",
+		"台阶", "桥头", "小店旁", "路边",
+	])
+	var memory_visuals := _collect_image_memory_terms(image_refs)
+	var viewpoint_line := _build_viewpoint_line(spatial_cues, foreground_elements, memory_visuals)
+	var composition_line := _build_composition_line(foreground_elements, spatial_cues)
+	var evidence_realism: Array = prompt_context.get("evidence_decides_realism", [])
+	var lines: PackedStringArray = []
+	if viewpoint_line != "":
+		lines.append("- 拍摄视角必须是日常随手拍：%s。" % viewpoint_line)
+	if composition_line != "":
+		lines.append("- 构图必须打破景区模板：%s。" % composition_line)
+	else:
+		lines.append("- 构图必须像随手拍的一瞬间：不要完美居中，不要对称，不要标准景区风景照，略微随意，允许近景遮挡。")
+	if not scene_elements.is_empty():
+		lines.append("- 画面里必须明确出现这些真实场景元素：%s。" % "、".join(scene_elements))
+	if not foreground_elements.is_empty():
+		lines.append("- 这些元素要优先放进前景或边缘遮挡：%s。" % "、".join(foreground_elements.slice(0, mini(foreground_elements.size(), 5))))
+	if not spatial_cues.is_empty():
+		lines.append("- 空间结构必须成立：把%s组织成能行走的真实县城空间，至少形成前景、中景、背景三层。" % "、".join(spatial_cues))
+	if not light_cues.is_empty():
+		lines.append("- 光线和空气感要具体表现为：%s。" % "、".join(light_cues))
+	if not memory_visuals.is_empty():
+		lines.append("- 如果玩家图片记忆存在，请优先把这些视觉证据放进画面：%s。" % "、".join(memory_visuals))
+	if not evidence_realism.is_empty():
+		lines.append("- 不要只写“像某地”，要把这些真实线索真正画出来：%s。" % "；".join(_trim_text_list(evidence_realism, 3, 44)))
+	lines.append("- 画面要像过去的我站着、走着、顺手拍下的一张生活照片，不是旅游宣传图，不是摆拍，不是远景全景海报。")
+	if lines.is_empty():
+		return ""
+	return "必须落实的真实画面细节：\n" + "\n".join(lines) + "\n- 输出时优先把这些元素落实成具体可见物、近景遮挡和空间关系，而不是抽象氛围词。"
+
+
+static func _collect_visual_terms(items: Array, keywords: Array) -> PackedStringArray:
+	var found: PackedStringArray = []
+	for item in items:
+		var text := ""
+		if item is Dictionary:
+			text = "%s %s %s" % [
+				str(item.get("title", "")),
+				str(item.get("snippet", "")),
+				str(item.get("summary", "")),
+			]
+		else:
+			text = str(item)
+		for keyword in keywords:
+			if text.findn(str(keyword)) != -1 and not found.has(str(keyword)):
+				found.append(str(keyword))
+	return found
+
+
+static func _collect_image_memory_terms(image_refs: Array) -> PackedStringArray:
+	var found: PackedStringArray = []
+	for item in image_refs:
+		if not item is Dictionary:
+			continue
+		var clues: Array = item.get("visual_clues", [])
+		for clue in clues:
+			var text := str(clue).strip_edges()
+			if text != "" and not found.has(text):
+				found.append(text)
+		var places: Array = item.get("place_candidates", [])
+		for place in places:
+			var place_text := str(place).strip_edges()
+			if place_text != "" and not found.has(place_text):
+				found.append(place_text)
+	return found
+
+
+static func _trim_text_list(values: Array, max_items: int, max_length: int) -> PackedStringArray:
+	var lines: PackedStringArray = []
+	for value in values.slice(0, mini(values.size(), max_items)):
+		var text := str(value).strip_edges()
+		if text == "":
+			continue
+		if text.length() > max_length:
+			text = text.substr(0, max_length) + "..."
+		lines.append(text)
+	return lines
+
+
+static func _build_viewpoint_line(spatial_cues: PackedStringArray, foreground_elements: PackedStringArray, memory_visuals: PackedStringArray) -> String:
+	if spatial_cues.has("小店旁") or foreground_elements.has("小店") or foreground_elements.has("店铺"):
+		return "从小店门口或店外路边看出去，镜头贴近日常行走位置"
+	if spatial_cues.has("校门口"):
+		return "站在校门口附近或放学路边，像刚停下来往前看"
+	if spatial_cues.has("桥边") or spatial_cues.has("桥头"):
+		return "站在桥边或桥头，镜头离护栏很近，不是远远拍整座桥"
+	if spatial_cues.has("湖边") or spatial_cues.has("水边"):
+		return "刚走到湖边或站在路边护栏旁，近距离看出去"
+	if memory_visuals.has("路口") or spatial_cues.has("路口"):
+		return "站在路口边上，像经过时顺手拍下一眼"
+	return "站在路边或刚走到场景边缘，像随手举起相机看出去"
+
+
+static func _build_composition_line(foreground_elements: PackedStringArray, spatial_cues: PackedStringArray) -> String:
+	var foreground_bits: PackedStringArray = []
+	for item in foreground_elements.slice(0, mini(foreground_elements.size(), 3)):
+		foreground_bits.append(str(item))
+	var base := "不要让湖和桥占满画面，不要中心对称，不要标准风景照"
+	if not foreground_bits.is_empty():
+		base += "，前景先用%s形成遮挡或切边" % "、".join(foreground_bits)
+	if spatial_cues.has("路口") or spatial_cues.has("路边"):
+		base += "，主体从路边斜着看出去"
+	elif spatial_cues.has("小店旁"):
+		base += "，主体从店门口斜着看向外面"
+	elif spatial_cues.has("湖边"):
+		base += "，主体从护栏或台阶附近看向湖边局部"
+	return base

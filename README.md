@@ -1,10 +1,21 @@
 # 故乡来信 — Godot 4.6 叙事游戏
 
-> Hometown Letters · 一个围绕“过去的我、记忆底色与故乡来信”展开的 AI 叙事游戏原型
+> Hometown Letters · 一个围绕“过去的我、记忆底色与会慢慢长出真实故乡的明信片系统”展开的 AI 叙事游戏原型
 
 ## 项目简介
 
-这是一个完全独立运行的 Godot 4.6 项目，不依赖 Web 后端。
+这是一个 **Godot 客户端 + Python 后端服务** 的双层项目。
+
+## 当前里程碑
+
+当前版本已经达到一个关键里程碑：
+
+- 后端已经能够从网络中持续检索真实中文网页资料
+- `real_web_evidence` 已经开始稳定增长，不再只依赖本地种子与 fallback
+- `generation_context` 已经接管明信片生成主链
+- 搜索到的真实信息已经可以被融合进最终生成的图片，而不再只是停留在日志或缓存里
+
+这意味着项目已经从“会生成故乡感的内容”，推进到了“会逐步长出更像真实家乡的世界模型”这一阶段。
 
 项目当前的核心体验是：
 
@@ -13,9 +24,11 @@
 - 可以逐张翻看、写信、写记忆
 - 写信偏向主动影响未来
 - 记忆偏向长期塑造“过去的我”的人格底色
-- 生成图片前会先做地点资料整合，再构建更真实的图像提示词
+- 故乡不会静止不变，而是会在后台逐步建立证据库
+- 玩家写下的记忆与上传的图片会不断修正这个故乡
+- 生成图片前不在 Godot 里联网搜索，而是由后端先检索、缓存、融合证据，再返回给游戏
 
-当文本或图像 API 未配置时，系统会自动回退到本地种子数据，保证项目仍可运行。
+当文本或图像 API 未配置、或后端不可用时，项目仍会自动回退到本地种子数据与本地画像逻辑，保证原型可运行。
 
 ## 当前主要特性
 
@@ -34,10 +47,16 @@
 - **记忆详情视图**：Memory 页中的每条记忆都可点击展开，查看完整文本、时间、标签、图片和“这张照片会慢慢影响后续画面”的说明
 - **Past Self Profile**：把原始记忆慢慢沉淀成“过去的我”的长期画像
 - **记忆调试页**：保留开发调试入口，用于查看“过去的我”当前被塑造成什么样
-- **真实场景检索层**：图像生成前先整合地点资料、本地线索与外部检索摘要
+- **后端故乡证据系统**：基础故乡建库、记忆理解、图片理解、搜索 query 生成、联网检索、证据缓存与融合都迁移到后端
+- **故乡证据先种子后补强**：初始化时先立刻写入本地故乡骨架与场景种子证据，外部搜索在后台慢慢补强，避免首次进入或写记忆时卡住
+- **真实场景检索层**：Godot 端只保留本地证据整理；真正的联网搜索只在后端执行
+- **真实网页证据接入生成**：`real_web_evidence` 会进入 `generation_context` 并参与图像生成，不再只是缓存或调试信息
+- **图像 prompt 视觉约束增强**：生成时会把真实证据进一步转成可画的细节、前景遮挡、非对称构图和“随手拍”视角，降低统一湖景模板构图
 - **横图优先生成**：明信片图片默认按 16:9 横图生成，provider 不支持时会自动降级并记录实际生效尺寸
 - **明信片收藏页**：网格展示、筛选、点击查看详情
 - **设置页**：文本模型 / 图像模型 / 背景音乐统一配置
+- **隐形后台队列**：初始化故乡、记忆分析、增量证据搜索都在后台执行，不阻塞写记忆、Next Day 或页面跳转
+- **后端设置自动落盘**：客户端启动时会自动补齐并保存 backend 配置，避免因为本地设置缺字段而退回旧的纯本地链路
 - **图像尺寸受控回退**：设置页的 `image size` 会真正进入图像请求；如果当前模型不支持该尺寸，系统会选择最接近的受支持横图尺寸，并把请求尺寸 / 实际使用尺寸记录到明信片数据中
 - **全局背景音乐**：自动播放 `res://sound_track/面會菜.mp3`，支持循环、开关、音量与持久化
 - **本地存档**：玩家状态和设置会保存到 `user://`
@@ -45,10 +64,46 @@
 ## 快速开始
 
 1. 使用 **Godot 4.6+** 打开本项目目录
-2. 等待资源首次导入完成
-3. 按 **F5** 运行主场景 [Main.tscn](/Users/horseli/code/hometown-letter-godot/scenes/Main.tscn)
-4. 首次进入可先在「设置」页配置文本 / 图像 API
-5. 即使不配置 API，项目仍可使用本地种子数据运行
+2. 安装后端依赖：
+   ```bash
+   cd backend
+   python3 -m venv .venv
+   source .venv/bin/activate
+   pip install -r requirements.txt
+   ```
+3. 启动后端：
+   ```bash
+   uvicorn app.main:app --host 127.0.0.1 --port 8787 --app-dir backend/app
+   ```
+4. 回到项目根目录，按 **F5** 运行主场景 [Main.tscn](/Users/horseli/code/hometown-letter-godot/scenes/Main.tscn)
+5. 首次进入可先在「设置」页配置文本 / 图像 API
+6. 即使不配置 API，项目仍可使用本地种子数据运行；只是“真实故乡证据增长”能力会退回本地弱化模式
+
+## 故乡 Agent 配置与观察
+
+- 设置页现在新增了 `故乡 Agent` 区块
+- 可以直接配置：
+  - `启用 Agent`
+  - `后端地址`
+  - `开发者 User ID`
+- 可以直接点击：
+  - `检查 Agent`
+  - `打开观察页`
+
+观察页会显示：
+
+- 当前故乡档案
+- 证据库内容
+- 单条记忆影响
+- 过去的我画像
+- 最近变化与差异
+- 搜索日志与图片影响链
+
+如果 `检查 Agent` 提示后端未连通，请先确认：
+
+1. 后端 `uvicorn` 进程正在运行
+2. 设置页里的 `后端地址` 与启动端口一致
+3. `故乡 Agent` 开关处于启用状态
 
 ## GitHub 与玩家数据
 
@@ -117,13 +172,13 @@
 
 当前生成链路大致为：
 
-`故乡档案 + 写信 + past_self_profile + 今日动作 + 地点资料检索`
+`故乡基础档案 + 证据缓存 + 玩家写信 + past_self_profile + 最近记忆分析 + 今日动作`
 → 生成当日场景
 → 生成明信片文案
 → 生成图像提示词
 → 图像模型绘制图片
 
-当前图像生成会优先请求横向尺寸，默认是 `1536x864`。如果当前 provider / model 不支持这个尺寸，系统会自动尝试更兼容的横图尺寸，并把：
+当前图像生成会优先请求横向尺寸，默认是 `1536x1024`。如果当前 provider / model 不支持这个尺寸，系统会自动尝试更兼容的横图尺寸，并把：
 
 - `requested_image_size`
 - `effective_image_size`
@@ -140,6 +195,17 @@
 ├── assets/                       # icon / 字体等
 ├── sound_track/
 │   └── 面會菜.mp3                # 全局背景音乐
+├── backend/
+│   ├── requirements.txt
+│   └── app/
+│       ├── main.py               # FastAPI 入口与 debug 接口
+│       └── services/
+│           ├── hometown_bootstrap_service.py
+│           ├── memory_analysis_service.py
+│           ├── evidence_retrieval_service.py
+│           ├── evidence_cache_store.py
+│           ├── evidence_fusion_service.py
+│           └── profile_updater_service.py
 ├── autoload/
 │   ├── ApiClient.gd              # API 适配层，推进一天 / 保存记忆 / 保存信件
 │   ├── AudioManager.gd           # 全局背景音乐管理
@@ -181,6 +247,7 @@
 │   ├── HometownResolver.gd       # 故乡上下文解析
 │   ├── LlmService.gd             # 文本模型调用
 │   ├── ImageService.gd           # 图像模型调用
+│   ├── BackendApiService.gd      # Godot -> 后端桥接
 │   ├── PromptBuilder.gd          # Prompt 生成
 │   ├── MemoryStore.gd            # 原始记忆标准化
 │   ├── MemoryInterpreter.gd      # 旧规则提取 / fallback 与兼容层
@@ -213,9 +280,11 @@
 当前记忆系统不是“把玩家刚输入的话下一张就直接复述”，而是：
 
 1. 原始记忆先被保存进记忆册
-2. `MemoryInterpreterLLM` 在后台把单条记忆分析成结构化 JSON
-3. `ProfileUpdater` 把这些分析结果按“弱影响、累积影响、延迟影响”融合进 `past_self_profile`
-4. `PromptBuilder` 注入的是长期画像与最近沉淀中的线索，而不是原始记忆全文
+2. Godot 客户端把原始记忆立刻存本地，然后把这条记忆异步发给后端
+3. 后端 `MemoryAnalysisService` 用 LLM 把单条记忆分析成结构化 JSON
+4. 后端 `EvidenceRetrievalService` 根据地点/物件/图片证据触发增量搜索
+5. 后端 `ProfileUpdaterService` 把分析结果按“弱影响、累积影响、延迟影响”融合进长期画像
+6. Godot 客户端优先使用后端返回的画像与证据；后端不可用时才回退到本地 `ProfileUpdater`
 
 当前画像主要包含：
 
@@ -258,6 +327,173 @@
 - 标签
 - 关键词
 - 地点提示
+
+## 后端架构
+
+### 1. 职责划分
+
+- **Godot 客户端**
+  - 玩家输入与界面展示
+  - 本地存档
+  - 请求后端 API
+  - 绝不主动做联网搜索
+
+- **Python 后端**
+  - 故乡基础建库
+  - 记忆理解
+  - 图片证据理解与增量触发
+  - 联网搜索与清洗
+  - 证据缓存
+  - 长期画像更新
+  - 证据融合
+  - 开发者调试接口
+
+### 2. 核心后端模块
+
+- `HometownAgent`
+  - 一个持续运行的后台 Agent，而不是一次性函数
+  - 持续读取：
+    - 故乡档案
+    - 记忆账本
+    - 玩家图片引用
+    - 当前证据库
+    - 当前画像
+  - 每轮判断：
+    - 哪些地方还不真实
+    - 缺的是地点真实性、生活细节还是视觉证据
+  - 再自主规划搜索目标和 query
+
+- `HometownBootstrapService`
+  - 初始化故乡时运行
+  - 根据省 / 市 / 区县建立 `hometown_base_profile`
+
+- `MemoryAnalysisService`
+  - 处理单条记忆
+  - 输出：
+    - `place_candidates`
+    - `scene_keywords`
+    - `objects`
+    - `sensory`
+    - `emotion`
+    - `search_queries`
+    - `short_term_effect`
+    - `long_term_effect`
+
+- `EvidenceRetrievalService`
+  - 负责多源搜索与结果清洗
+  - 当前优先源：
+    - 小红书
+    - 游记
+    - 博客
+    - 论坛
+    - 自媒体
+  - bootstrap 阶段不再一开始就用很窄的 `site:` 限制，而是先用短 query 做宽召回，再按来源和地点相关性打分
+  - query 会按三类模板拆分：
+    - 地点模板
+    - 生活场景模板
+    - 视觉细节模板
+
+- `EvidenceCacheStore`
+  - 存：
+    - `base_profile`
+    - `scene_evidence`
+    - `image_evidence`
+    - `query_history`
+    - `profile_timeline`
+    - `memory_ledger`
+
+- `EvidenceFusionService`
+  - 融合：
+    - 故乡证据
+    - 玩家图片
+    - 玩家近期记忆
+    - 长期画像
+    - 当前剧情
+
+- `ProfileUpdaterService`
+  - 在后端重建并更新时间线化的 `past_self_profile`
+
+### 3. Agent / Tools / Store 三层
+
+- **HometownAgent（决策层）**
+  - 决定下一轮要补哪种证据
+  - 控制搜索节奏
+  - 维护 agent 状态与冷却
+
+- **Tools（执行层）**
+  - `SearchTool`
+  - `ExtractTool`
+  - `ImageAnalyzeTool`
+  - `StoreTool`
+
+- **EvidenceStore / World Model（世界模型）**
+  - `hometown_base_profile`
+  - `evidence_cache`
+  - `memory_ledger`
+  - `past_self_profile`
+  - `profile_timeline`
+  - `agent_state`
+
+### 4. 搜索触发机制
+
+- 初始化故乡时：做一次基础搜索
+- 游戏中：
+  - 高频地点
+  - 新物件
+  - 上传图片
+  - 新记忆中的强场景词
+
+这些触发不是直接拉起一次性检索函数，而是只负责 **唤醒 Agent**。真正执行时由 `HometownAgent` 后台循环一轮一轮推进。
+
+这些轮次都通过 **后台队列 / BackgroundTasks + Agent loop** 隐形执行，不阻塞：
+
+- 写记忆
+- Next Day
+- 页面切换
+
+### 5. 图片生成融合策略
+
+- **无玩家图片时**
+  - 50% 故乡图片证据
+  - 30% 故乡文字证据
+  - 20% 文本剧情
+
+- **有玩家图片时**
+  - 40% 玩家图片
+  - 35% 故乡图片证据
+  - 15% 故乡文字证据
+  - 10% 文本
+
+### 6. 开发者观察模式
+
+玩家不可见，但后端已经提供调试接口：
+
+- `GET /debug/hometown/{user_id}`
+  - 当前故乡档案
+  - 证据库
+  - 最新画像差异
+
+- `GET /debug/profile/{user_id}`
+  - 当前画像
+  - 时间线快照
+  - 单条记忆分析账本
+
+- `GET /debug/logs/{user_id}`
+  - 搜索日志
+  - 记忆分析日志
+  - 融合日志
+
+- `GET /debug/agent/{user_id}`
+  - Agent 当前状态
+  - 最近决策轮次
+  - 当前排队原因
+
+这些接口可以用来观察：
+
+- 当前系统认为什么是“这个家乡”
+- 新记忆触发了哪些搜索
+- 哪些地点/景物被强化
+- 哪些画像字段发生了变化
 - 情绪提示
 
 当前最完整落地的是：
@@ -370,6 +606,7 @@
 - 点击后会先弹出二次确认
 - 确认后会清除当前 `user://player_save.json` 里的游戏进度
 - 会回到第一次打开游戏时的起始标题页，再从那里重新进入选家乡流程
+- 标题页进入启程页时，会优先通过 `Main` 内的 `SceneRouter` 跳转，避免脱离主壳后出现“初始化已写入，但页面停在原页”的假卡住状态
 - API / 模型 / 背景音乐设置仍保留在 `user://model_settings.json`
 
 ## API 配置说明

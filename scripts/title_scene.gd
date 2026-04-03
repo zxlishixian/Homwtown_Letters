@@ -10,4 +10,10 @@ func _ready() -> void:
 
 
 func _on_start_pressed() -> void:
-	get_tree().change_scene_to_file("res://scenes/OnboardingScene.tscn")
+	var main_node := get_tree().root.get_node_or_null("Main")
+	if main_node != null:
+		if main_node.has_method("hide_nav"):
+			main_node.hide_nav()
+		SceneRouter.goto("onboarding")
+		return
+	get_tree().change_scene_to_file("res://scenes/Main.tscn")

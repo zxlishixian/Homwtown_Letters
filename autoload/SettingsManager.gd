@@ -7,11 +7,14 @@ const SETTINGS_PATH := "user://model_settings.json"
 var text_model: Dictionary = {}
 var image_model: Dictionary = {}
 var audio_settings: Dictionary = {}
+var backend_settings: Dictionary = {}
 var updated_at: String = ""
 
 
 func _ready() -> void:
 	_load()
+	backend_settings = _normalize_backend_settings(backend_settings)
+	_persist()
 
 
 func get_all() -> Dictionary:
@@ -19,6 +22,7 @@ func get_all() -> Dictionary:
 		"textModel": text_model,
 		"imageModel": image_model,
 		"audio": audio_settings,
+		"backend": backend_settings,
 		"updatedAt": updated_at,
 	}
 
@@ -27,6 +31,7 @@ func save_all(settings: Dictionary) -> void:
 	text_model = settings.get("textModel", text_model)
 	image_model = ImageService.normalize_image_settings(settings.get("imageModel", image_model))
 	audio_settings = settings.get("audio", audio_settings)
+	backend_settings = _normalize_backend_settings(settings.get("backend", backend_settings))
 	updated_at = Time.get_datetime_string_from_system()
 	_persist()
 
@@ -35,6 +40,7 @@ func reset_to_default() -> void:
 	text_model = _default_text()
 	image_model = _default_image()
 	audio_settings = _default_audio()
+	backend_settings = _default_backend()
 	updated_at = Time.get_datetime_string_from_system()
 	_persist()
 
@@ -55,6 +61,13 @@ func get_audio_settings() -> Dictionary:
 	if audio_settings.is_empty():
 		return _default_audio()
 	return audio_settings
+
+
+func get_backend_settings() -> Dictionary:
+	if backend_settings.is_empty():
+		backend_settings = _default_backend()
+		_persist()
+	return _normalize_backend_settings(backend_settings)
 
 
 # ─── 默认值 ───
@@ -93,6 +106,29 @@ func _default_audio() -> Dictionary:
 	}
 
 
+func _default_backend() -> Dictionary:
+	return {
+		"enabled": true,
+		"baseUrl": "http://127.0.0.1:8787",
+		"userId": _generate_user_id(),
+	}
+
+
+func _normalize_backend_settings(settings: Dictionary) -> Dictionary:
+	var normalized := settings.duplicate(true)
+	if str(normalized.get("baseUrl", "")).strip_edges() == "":
+		normalized["baseUrl"] = "http://127.0.0.1:8787"
+	if not normalized.has("enabled"):
+		normalized["enabled"] = true
+	if str(normalized.get("userId", "")).strip_edges() == "":
+		normalized["userId"] = _generate_user_id()
+	return normalized
+
+
+func _generate_user_id() -> String:
+	return "player-%s-%d" % [OS.get_unique_id().sha256_text().left(12), Time.get_unix_time_from_system()]
+
+
 # ─── 持久化 ───
 
 func _persist() -> void:
@@ -120,4 +156,5 @@ func _load() -> void:
 	text_model = data.get("textModel", _default_text())
 	image_model = ImageService.normalize_image_settings(data.get("imageModel", _default_image()))
 	audio_settings = data.get("audio", _default_audio())
+	backend_settings = _normalize_backend_settings(data.get("backend", _default_backend()))
 	updated_at = data.get("updatedAt", "")

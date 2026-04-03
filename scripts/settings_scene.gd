@@ -21,6 +21,12 @@ extends Control
 @onready var img_size_hint: Label = %ImgSizeHint
 @onready var bgm_enabled: CheckButton = %BgmEnabled
 @onready var bgm_volume: HSlider = %BgmVolume
+@onready var backend_enabled: CheckButton = %BackendEnabled
+@onready var backend_base_url: LineEdit = %BackendBaseUrl
+@onready var backend_user_id: LineEdit = %BackendUserId
+@onready var backend_status: Label = %BackendStatus
+@onready var btn_check_backend: Button = %BtnCheckBackend
+@onready var btn_open_agent_debug: Button = %BtnOpenAgentDebug
 
 @onready var btn_save: Button = %BtnSave
 @onready var btn_reset: Button = %BtnReset
@@ -42,6 +48,7 @@ func _ready() -> void:
 	_apply_input_styles([
 		txt_provider, txt_base_url, txt_api_key, txt_model, txt_temp, txt_tokens, txt_extra_headers,
 		img_provider, img_base_url, img_api_key, img_model, img_width, img_height, img_size, img_quality,
+		backend_base_url, backend_user_id,
 	])
 	_setup_aspect_options()
 	btn_save.pressed.connect(_on_save)
@@ -51,12 +58,15 @@ func _ready() -> void:
 	btn_test_image.pressed.connect(_on_test_image)
 	btn_cancel_reset.pressed.connect(_on_close_reset_confirm)
 	btn_confirm_reset.pressed.connect(_on_confirm_reset_save)
+	btn_check_backend.pressed.connect(_on_check_backend)
+	btn_open_agent_debug.pressed.connect(_on_open_agent_debug)
 	img_aspect_preset.item_selected.connect(_on_aspect_preset_selected)
 	img_width.text_changed.connect(_on_dimension_changed)
 	img_height.text_changed.connect(_on_dimension_changed)
 	img_size.text_changed.connect(_on_img_size_changed)
 	bgm_enabled.toggled.connect(_on_bgm_toggled)
 	bgm_volume.value_changed.connect(_on_bgm_volume_changed)
+	backend_enabled.toggled.connect(_on_backend_toggled)
 	_load_settings()
 
 
@@ -103,7 +113,17 @@ func _fill_fields() -> void:
 	bgm_enabled.add_theme_color_override("font_hover_color", Color("#35291F"))
 	bgm_enabled.add_theme_color_override("font_pressed_color", Color("#35291F"))
 	bgm_enabled.add_theme_color_override("font_disabled_color", Color("#7A6756"))
+
+	var backend: Dictionary = _settings.get("backend", SettingsManager.get_backend_settings())
+	backend_enabled.button_pressed = bool(backend.get("enabled", true))
+	backend_enabled.add_theme_color_override("font_color", Color("#35291F"))
+	backend_enabled.add_theme_color_override("font_hover_color", Color("#35291F"))
+	backend_enabled.add_theme_color_override("font_pressed_color", Color("#35291F"))
+	backend_enabled.add_theme_color_override("font_disabled_color", Color("#7A6756"))
+	backend_base_url.text = str(backend.get("baseUrl", "http://127.0.0.1:8787"))
+	backend_user_id.text = str(backend.get("userId", ""))
 	_syncing_audio_ui = false
+	call_deferred("_refresh_backend_status")
 
 
 func _gather_settings() -> Dictionary:
@@ -136,6 +156,11 @@ func _gather_settings() -> Dictionary:
 		"audio": {
 			"bgmEnabled": bgm_enabled.button_pressed,
 			"bgmVolume": bgm_volume.value,
+		},
+		"backend": {
+			"enabled": backend_enabled.button_pressed,
+			"baseUrl": backend_base_url.text.strip_edges(),
+			"userId": backend_user_id.text.strip_edges(),
 		},
 		"updatedAt": Time.get_datetime_string_from_system(),
 	}
@@ -216,6 +241,18 @@ func _on_test_image() -> void:
 		image_status.text = "✗ %s" % result.get("error", "连接失败")
 
 
+func _on_check_backend() -> void:
+	btn_check_backend.disabled = true
+	await _refresh_backend_status()
+	btn_check_backend.disabled = false
+
+
+func _on_open_agent_debug() -> void:
+	_settings = _gather_settings()
+	SettingsManager.save_all(_settings)
+	SceneRouter.goto("agent_debug")
+
+
 func _apply_input_styles(fields: Array[LineEdit]) -> void:
 	for field in fields:
 		var normal := StyleBoxFlat.new()
@@ -261,6 +298,14 @@ func _on_bgm_volume_changed(value: float) -> void:
 	_persist_audio_settings()
 
 
+func _on_backend_toggled(_enabled: bool) -> void:
+	if _settings.is_empty():
+		return
+	_settings = _gather_settings()
+	SettingsManager.save_all(_settings)
+	call_deferred("_refresh_backend_status")
+
+
 func _persist_audio_settings() -> void:
 	var saved := SettingsManager.get_all()
 	saved["audio"] = {
@@ -268,6 +313,50 @@ func _persist_audio_settings() -> void:
 		"bgmVolume": bgm_volume.value,
 	}
 	SettingsManager.save_all(saved)
+
+
+func _refresh_backend_status() -> void:
+	var gathered := _gather_settings()
+	SettingsManager.save_all(gathered)
+	var backend: Dictionary = gathered.get("backend", {})
+	if not bool(backend.get("enabled", true)):
+		backend_status.text = "故乡 Agent 当前已关闭。游戏会退回到本地旧逻辑，不会走后台证据系统。"
+		backend_status.add_theme_color_override("font_color", Color("#7A3C2F"))
+		return
+	if str(backend.get("baseUrl", "")).strip_edges() == "":
+		backend_status.text = "故乡 Agent 还没有填写后端地址。"
+		backend_status.add_theme_color_override("font_color", Color("#7A3C2F"))
+		return
+	backend_status.text = "正在检查故乡 Agent ……"
+	backend_status.add_theme_color_override("font_color", Color("#35515C"))
+	var health := await BackendApiService.health()
+	if not health.get("ok", false):
+		backend_status.text = "故乡 Agent 没有连通：%s" % str(health.get("error", "未知错误"))
+		backend_status.add_theme_color_override("font_color", Color("#7A3C2F"))
+		return
+	var hometown := await BackendApiService.debug_hometown()
+	var profile := await BackendApiService.debug_profile()
+	if not hometown.get("ok", false) and not profile.get("ok", false):
+		backend_status.text = "后端在线，但调试接口还没拿到有效数据。你可以先生成故乡档案、写一条记忆，再回来查看。"
+		backend_status.add_theme_color_override("font_color", Color("#4F4031"))
+		return
+	var hometown_data: Dictionary = hometown.get("data", {})
+	var profile_data: Dictionary = profile.get("data", {})
+	var base_profile: Dictionary = hometown_data.get("base_profile", {})
+	var current_profile: Dictionary = profile_data.get("current_profile", {})
+	var scene_count := 0
+	var evidence_cache: Dictionary = hometown_data.get("evidence_cache", {})
+	for _key in evidence_cache.get("scene_evidence", {}):
+		scene_count += 1
+	var timeline_count := (profile_data.get("timeline", []) as Array).size()
+	backend_status.text = "故乡 Agent 已连通。当前 User ID：%s。基础故乡骨架：%s；场景证据：%d 组；画像时间线：%d 条。%s" % [
+		str(backend.get("userId", "")),
+		"已建立" if not base_profile.is_empty() else "尚未建立",
+		scene_count,
+		timeline_count,
+		"现在可以打开观察页直接看它怎么长。" if not current_profile.is_empty() or scene_count > 0 else "先玩一会儿，证据和画像会慢慢长出来。",
+	]
+	backend_status.add_theme_color_override("font_color", Color("#35515C"))
 
 
 func _on_img_size_changed(_new_text: String) -> void:

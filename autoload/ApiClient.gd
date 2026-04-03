@@ -1,5 +1,8 @@
-## API 客户端适配层
-## 直接调用 LLM/Image API，当 API Key 未配置时自动回退为本地种子数据
+## API 客户端应用编排层
+## Phase 1 之后：
+## - ApiClient 负责前端输入、调用后端、以及 backend 不可用时的本地 fallback；
+## - world model / profile model / generation_context 的主状态源在后端；
+## - 直接调用 LLM/Image API 仍保留，但 retrieval / fusion 主导权已迁移到 backend。
 extends Node
 
 signal request_completed(action: String, result: Dictionary)
@@ -17,6 +20,10 @@ func _has_image_api() -> bool:
 	var s := SettingsManager.get_image_settings()
 	return s.get("apiKey", "") != ""
 
+
+func _has_backend() -> bool:
+	return BackendApiService.is_enabled()
+
 func _pick(items: Array, index: int):
 	if items.size() == 0:
 		return null
@@ -27,6 +34,8 @@ func _pick(items: Array, index: int):
 
 func init_game(hometown_input: Dictionary, hometown_profile: Dictionary) -> Dictionary:
 	GameState.initialize_game(hometown_input, hometown_profile)
+	if _has_backend():
+		_begin_hometown_bootstrap(hometown_input, hometown_profile)
 	return {"ok": true, "data": GameState.to_save_dict()}
 
 
@@ -46,6 +55,7 @@ func next_day(action_id: String = "") -> Dictionary:
 	var letter_context: Array = GameState.letters
 	GameState.refresh_past_self_profile()
 	var past_self_profile: Dictionary = GameState.past_self_profile
+	# fallback only：backend 可用且后续返回权威 profile 时，这里不会成为最终主导来源。
 	var image_memory_refs := _recent_image_memory_references()
 
 	# ── 生成每日场景 ──
@@ -67,27 +77,64 @@ func next_day(action_id: String = "") -> Dictionary:
 
 	# ── 生成明信片文案 ──
 	var postcard_text: Dictionary = {}
-	var retrieval_bundle := await RetrievalLayer.retrieve_place_bundle(
-		GameState.hometown_input,
-		profile,
-		str(daily.get("currentPlace", "")),
-		past_self_profile,
-		day_index
-	)
-	if _has_text_api():
-		var pc_prompt := PromptBuilder.postcard_prompt(
+	var generation_context: Dictionary = {}
+	var retrieval_bundle: Dictionary = {}
+	# 主路径：优先向 backend 请求 generation_context。
+	# 只有 backend 不可用或请求失败时，才回退到本地 retrieval bundle。
+	if _has_backend():
+		var backend_generation := await BackendApiService.generation_context(
+			str(daily.get("currentPlace", "")),
+			day_index,
+			GameState.hometown_input,
 			profile,
-			daily.get("currentPlace", ""),
-			daily.get("mood", ""),
-			daily.get("weather", ""),
-			daily.get("timeOfDay", ""),
-			daily.get("eventSummary", ""),
-			daily.get("imagePrompt", ""),
+			daily,
 			letter_context,
 			past_self_profile,
-			retrieval_bundle,
 			image_memory_refs,
+			_recent_memory_analysis_for_backend(),
+			action,
 		)
+		if backend_generation.get("ok", false):
+			var generation_data: Dictionary = backend_generation.get("data", {})
+			generation_context = generation_data.get("generation_context", {})
+			var authoritative_profile: Dictionary = generation_data.get("past_self_profile", {})
+			if not authoritative_profile.is_empty():
+				GameState.apply_authoritative_profile(authoritative_profile)
+				past_self_profile = GameState.past_self_profile
+			retrieval_bundle = PromptBuilder._generation_context_to_retrieval_bundle(generation_context)
+	if retrieval_bundle.is_empty():
+		# fallback 路径：保留旧 retrieval 链，确保 backend 不可用时游戏仍可运行。
+		retrieval_bundle = await _get_retrieval_bundle(
+			str(daily.get("currentPlace", "")),
+			day_index,
+			profile,
+			past_self_profile,
+			image_memory_refs
+		)
+	if _has_text_api():
+		var pc_prompt := ""
+		if not generation_context.is_empty():
+			pc_prompt = PromptBuilder.postcard_prompt_from_context(
+				profile,
+				daily,
+				letter_context,
+				generation_context,
+				image_memory_refs,
+			)
+		else:
+			pc_prompt = PromptBuilder.postcard_prompt(
+				profile,
+				daily.get("currentPlace", ""),
+				daily.get("mood", ""),
+				daily.get("weather", ""),
+				daily.get("timeOfDay", ""),
+				daily.get("eventSummary", ""),
+				daily.get("imagePrompt", ""),
+				letter_context,
+				past_self_profile,
+				retrieval_bundle,
+				image_memory_refs,
+			)
 		var pc_result := await LlmService.chat_completion(SettingsManager.get_text_settings(), pc_prompt)
 		if pc_result.get("ok", false):
 			postcard_text = LlmService.parse_json_content(pc_result.get("content", ""))
@@ -98,14 +145,24 @@ func next_day(action_id: String = "") -> Dictionary:
 	# ── 生成明信片图像 ──
 	var image_url := ""
 	var image_result: Dictionary = {}
-	var image_prompt: String = PromptBuilder.image_generation_prompt(
-		profile,
-		daily,
-		postcard_text,
-		past_self_profile,
-		retrieval_bundle,
-		image_memory_refs
-	)
+	var image_prompt := ""
+	if not generation_context.is_empty():
+		image_prompt = PromptBuilder.image_generation_prompt_from_context(
+			profile,
+			daily,
+			postcard_text,
+			generation_context,
+			image_memory_refs
+		)
+	else:
+		image_prompt = PromptBuilder.image_generation_prompt(
+			profile,
+			daily,
+			postcard_text,
+			past_self_profile,
+			retrieval_bundle,
+			image_memory_refs
+		)
 	if image_prompt != "":
 		image_result = await ImageService.generate_image(SettingsManager.get_image_settings(), image_prompt)
 		image_url = str(image_result.get("imageUrl", ""))
@@ -187,7 +244,7 @@ func save_letter(entry: Dictionary) -> Dictionary:
 
 func save_memory(entry: Dictionary) -> Dictionary:
 	var current_profile: Dictionary = GameState.past_self_profile
-	if current_profile.is_empty() and not GameState.memories.is_empty():
+	if current_profile.is_empty() and not GameState.memories.is_empty() and not _has_backend():
 		GameState.refresh_past_self_profile()
 		current_profile = GameState.past_self_profile
 
@@ -216,23 +273,47 @@ func save_memory(entry: Dictionary) -> Dictionary:
 	var memory := MemoryStore.normalize_memory_input(memory_seed, GameState.current_day, GameState.hometown_profile)
 	memory["analysis_status"] = "pending_analysis"
 	memory["pending_analysis"] = true
-	GameState.add_memory(memory)
+	GameState.add_memory(memory, not _has_backend())
 	_begin_memory_analysis(memory, current_profile)
 	return {"ok": true, "data": memory}
 
 
 func _begin_memory_analysis(memory: Dictionary, current_profile: Dictionary) -> void:
-	_run_memory_analysis(memory, current_profile)
+	call_deferred("_run_memory_analysis", memory, current_profile)
 
 
 func _run_memory_analysis(memory: Dictionary, current_profile: Dictionary) -> void:
-	var analysis_result := await MemoryInterpreterLLM.analyze_memory(memory, GameState.hometown_profile, current_profile)
+	var analysis_result := {}
+	var updated_profile := {}
+	var backend_authoritative := false
+	if _has_backend():
+		var backend_result := await BackendApiService.submit_memory(memory, GameState.hometown_profile, current_profile, GameState.current_day)
+		if backend_result.get("ok", false):
+			analysis_result = backend_result.get("data", {}).get("analysis", {})
+			updated_profile = backend_result.get("data", {}).get("profile", {})
+			backend_authoritative = true
+	if analysis_result.is_empty():
+		analysis_result = await MemoryInterpreterLLM.analyze_memory(memory, GameState.hometown_profile, current_profile)
 	if analysis_result.is_empty():
 		GameState.update_memory_analysis(str(memory.get("id", "")), {}, "analysis_failed")
 		memory_analysis_completed.emit(str(memory.get("id", "")), "analysis_failed", "这段记忆先收好了，整理时出了一点小差错。")
 		return
-	GameState.update_memory_analysis(str(memory.get("id", "")), analysis_result, "analysis_complete")
+	GameState.apply_memory_analysis(
+		str(memory.get("id", "")),
+		analysis_result,
+		"analysis_complete",
+		updated_profile,
+		not backend_authoritative
+	)
 	memory_analysis_completed.emit(str(memory.get("id", "")), "analysis_complete", "这段记忆已经慢慢收进记忆册了。")
+
+
+func _begin_hometown_bootstrap(hometown_input: Dictionary, hometown_profile: Dictionary) -> void:
+	call_deferred("_run_hometown_bootstrap", hometown_input, hometown_profile)
+
+
+func _run_hometown_bootstrap(hometown_input: Dictionary, hometown_profile: Dictionary) -> void:
+	await BackendApiService.bootstrap_hometown(hometown_input, hometown_profile)
 
 
 func _memory_fingerprint(entry: Dictionary) -> String:
@@ -258,6 +339,119 @@ func _recent_image_memory_references() -> Array:
 		if refs.size() >= 3:
 			break
 	return refs
+
+
+func _recent_memory_analysis_for_backend(limit: int = 4) -> Array:
+	var items: Array = []
+	for memory in GameState.memories:
+		var analysis: Dictionary = memory.get("analysis_result", {})
+		if analysis.is_empty():
+			continue
+		items.append(analysis)
+		if items.size() >= limit:
+			break
+	return items
+
+
+func _get_retrieval_bundle(current_place: String, day_index: int, profile: Dictionary,
+		past_self_profile: Dictionary, image_memory_refs: Array) -> Dictionary:
+	# 兼容旧链路的 retrieval fallback。
+	# 正常情况下，next_day() 应先走 backend generation_context；
+	# 这里只在 backend 不可用、失败或显式回退时使用。
+	if _has_backend():
+		var backend := await BackendApiService.evidence_context(
+			current_place,
+			day_index,
+			GameState.hometown_input,
+			profile,
+			past_self_profile,
+			image_memory_refs,
+			_recent_memory_analysis_for_backend()
+		)
+		if backend.get("ok", false):
+			var data: Dictionary = backend.get("data", {})
+			var retrieval: Dictionary = data.get("retrieval", {})
+			var fusion: Dictionary = data.get("fusion", {})
+			return {
+				"place_name": current_place,
+				"local_facts": _backend_base_facts(retrieval.get("base_profile", {}), current_place),
+				"local_visual_cues": _backend_strings(fusion.get("player_shaped_bias", {}).get("sensory", [])),
+				"life_cues": [],
+				"memory_resonance": _backend_strings(fusion.get("player_shaped_bias", {}).get("recent", [])),
+				"remote_text_snippets": _backend_snippets(retrieval.get("current_scene_evidence", [])),
+				"remote_photo_refs": retrieval.get("image_evidence", []),
+				"evidence_sources": _backend_sources(retrieval.get("current_scene_evidence", [])),
+				"scene_summary": _backend_scene_summary(fusion, retrieval),
+			}
+	return RetrievalLayer.retrieve_place_bundle(
+		GameState.hometown_input,
+		profile,
+		current_place,
+		past_self_profile,
+		day_index
+	)
+
+
+func _backend_base_facts(base_profile: Dictionary, current_place: String) -> Array:
+	var facts: Array = []
+	var hometown_name := str(base_profile.get("hometown_name", "")).strip_edges()
+	if hometown_name != "":
+		facts.append("%s属于%s的日常生活场景" % [current_place, hometown_name])
+	var province := str(base_profile.get("province", "")).strip_edges()
+	var city := str(base_profile.get("city", "")).strip_edges()
+	var county := str(base_profile.get("county", "")).strip_edges()
+	var geo := " ".join([province, city, county]).strip_edges()
+	if geo != "":
+		facts.append("地点背景来自%s" % geo)
+	return facts
+
+
+func _backend_strings(items: Variant) -> Array:
+	var result: Array = []
+	if items is Array:
+		for item in items:
+			if item is Dictionary:
+				var name := str(item.get("name", "")).strip_edges()
+				if name != "":
+					result.append(name)
+			else:
+				var text := str(item).strip_edges()
+				if text != "":
+					result.append(text)
+	return result
+
+
+func _backend_snippets(items: Variant) -> Array:
+	var result: Array = []
+	if items is Array:
+		for item in items:
+			if item is Dictionary:
+				var text := str(item.get("snippet", item.get("title", ""))).strip_edges()
+				if text != "":
+					result.append(text)
+	return result
+
+
+func _backend_sources(items: Variant) -> Array:
+	var result: Array = []
+	if items is Array:
+		for item in items:
+			if item is Dictionary:
+				var text := str(item.get("source_hint", "")).strip_edges()
+				if text != "" and not result.has(text):
+					result.append(text)
+	return result
+
+
+func _backend_scene_summary(fusion: Dictionary, retrieval: Dictionary) -> String:
+	var prompt_context: Dictionary = fusion.get("prompt_context", {})
+	var current_scene: Array = retrieval.get("current_scene_evidence", [])
+	var snippets := _backend_snippets(current_scene)
+	return "证据更像%s；最近记忆在写%s；长期画像决定语气是%s。" % [
+		"、".join(snippets.slice(0, mini(snippets.size(), 2))),
+		"、".join(_backend_strings(prompt_context.get("memory_decides_what", []))),
+		str(prompt_context.get("profile_decides_how", "")),
+	]
 
 
 # ─── 解析家乡上下文（纯本地） ───

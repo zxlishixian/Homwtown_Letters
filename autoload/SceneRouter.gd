@@ -14,6 +14,7 @@ const SCENES := {
 	"memory": "res://scenes/MemoryScene.tscn",
 	"memory_write": "res://scenes/MemoryWriteScene.tscn",
 	"past_self_debug": "res://scenes/PastSelfDebugScene.tscn",
+	"agent_debug": "res://scenes/AgentDebugScene.tscn",
 	"settings": "res://scenes/SettingsScene.tscn",
 }
 

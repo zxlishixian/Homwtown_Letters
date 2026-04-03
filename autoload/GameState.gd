@@ -176,14 +176,15 @@ func add_letter(entry: Dictionary) -> void:
 	state_changed.emit()
 
 
-func add_memory(entry: Dictionary) -> void:
+func add_memory(entry: Dictionary, refresh_profile: bool = true) -> void:
 	var fingerprint := str(entry.get("fingerprint", ""))
 	if fingerprint != "" and has_recent_memory_fingerprint(fingerprint):
 		return
 	memories.push_front(entry)
 	if memories.size() > 40:
 		memories.resize(40)
-	refresh_past_self_profile()
+	if refresh_profile:
+		refresh_past_self_profile()
 	SaveManager.save_game()
 	state_changed.emit()
 
@@ -216,7 +217,34 @@ func update_memory_analysis(memory_id: String, analysis_result: Dictionary, stat
 		return
 
 
+func apply_memory_analysis(memory_id: String, analysis_result: Dictionary, status: String, profile: Dictionary = {}, allow_fallback_profile: bool = true) -> void:
+	for i in range(memories.size()):
+		var memory: Dictionary = memories[i]
+		if str(memory.get("id", "")) != memory_id:
+			continue
+		memory["analysis_result"] = analysis_result
+		memory["analysis_status"] = status
+		memory["pending_analysis"] = status == "pending_analysis"
+		memory["analysis_updated_at"] = Time.get_datetime_string_from_system()
+		if not analysis_result.is_empty():
+			memory["extracted_features"] = MemoryStore._analysis_to_legacy_features(analysis_result)
+		memories[i] = memory
+		if not profile.is_empty():
+			apply_authoritative_profile(profile)
+		elif allow_fallback_profile:
+			refresh_past_self_profile()
+		SaveManager.save_game()
+		memory_analysis_updated.emit(memory_id, status)
+		state_changed.emit()
+		return
+
+
+func apply_authoritative_profile(profile: Dictionary) -> void:
+	past_self_profile = profile.duplicate(true) if not profile.is_empty() else {}
+
+
 func refresh_past_self_profile() -> void:
+	# fallback only：当 backend 不可用或没有返回权威 profile 时，才用本地画像重建。
 	past_self_profile = ProfileUpdater.build_profile(memories, current_day, hometown_profile)
 
 

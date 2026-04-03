@@ -50,6 +50,8 @@ func _update_nav_highlight(scene_name: String) -> void:
 	var effective_scene := scene_name
 	if scene_name in ["past_self_debug", "memory_write"]:
 		effective_scene = "memory"
+	if scene_name == "agent_debug":
+		effective_scene = "settings"
 
 	var buttons := {
 		"write_letter": btn_write_letter,

@@ -2,6 +2,9 @@
 .godot/
 .import/
 .venv/
+backend/.venv/
+backend/runtime/
+backend/**/__pycache__/
 
 # Local editor / OS noise
 .vscode/

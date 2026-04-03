@@ -1,5 +1,9 @@
-## 真实场景检索层
-## 在图像生成前聚合地点的真实资料、生活线索和照片参考，再整理成结构化场景证据
+## 本地 Retrieval Fallback 层
+## 真正的联网搜索、evidence 融合与 generation_context 主链已迁移到后端。
+## Godot 端这里只负责：
+## 1. backend 不可用时的本地兜底；
+## 2. 把本地故乡资料与已有画像整理成 prompt 可用的最小上下文。
+## 注意：这里不再是正常主证据源。
 class_name RetrievalLayer
 
 
@@ -14,19 +18,9 @@ static func retrieve_place_bundle(hometown_input: Dictionary, hometown_profile: 
 		"memory_resonance": _collect_memory_resonance(past_self_profile, place_name),
 		"remote_text_snippets": [],
 		"remote_photo_refs": [],
-		"evidence_sources": [],
+		"evidence_sources": ["local_profile_only"],
 		"scene_summary": "",
 	}
-
-	var remote_summary := await _fetch_wikipedia_summary(place_name)
-	if remote_summary != "":
-		bundle["remote_text_snippets"].append(remote_summary)
-		bundle["evidence_sources"].append("wikipedia_summary")
-
-	var remote_photos := await _fetch_commons_photo_refs(place_name)
-	if not remote_photos.is_empty():
-		bundle["remote_photo_refs"] = remote_photos
-		bundle["evidence_sources"].append("wikimedia_commons")
 
 	bundle["scene_summary"] = _build_scene_summary(bundle)
 	return bundle
@@ -114,65 +108,6 @@ static func _build_scene_summary(bundle: Dictionary) -> String:
 	if not bundle.get("memory_resonance", []).is_empty():
 		segments.append("与过去的我产生共振的细节：" + "、".join(bundle.get("memory_resonance", []).slice(0, 4)))
 	return " ".join(segments)
-
-
-static func _fetch_wikipedia_summary(place_name: String) -> String:
-	var url := "https://zh.wikipedia.org/api/rest_v1/page/summary/%s" % place_name.uri_encode()
-	var result := await _http_get_json(url)
-	if not result.get("ok", false):
-		return ""
-	var data: Dictionary = result.get("data", {})
-	return str(data.get("extract", "")).strip_edges().left(180)
-
-
-static func _fetch_commons_photo_refs(place_name: String) -> Array:
-	var url := "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=%s&gsrnamespace=6&prop=imageinfo&iiprop=url&iiurlwidth=600&format=json&origin=*" % place_name.uri_encode()
-	var result := await _http_get_json(url)
-	if not result.get("ok", false):
-		return []
-	var data: Dictionary = result.get("data", {})
-	var query: Dictionary = data.get("query", {})
-	var pages: Dictionary = query.get("pages", {})
-	var refs: Array = []
-	for key in pages:
-		var page: Dictionary = pages[key]
-		var title := str(page.get("title", ""))
-		var imageinfo: Array = page.get("imageinfo", [])
-		var url_value := ""
-		if not imageinfo.is_empty() and imageinfo[0] is Dictionary:
-			url_value = str(imageinfo[0].get("thumburl", imageinfo[0].get("url", "")))
-		refs.append({"title": title, "url": url_value})
-		if refs.size() >= 4:
-			break
-	return refs
-
-
-static func _http_get_json(url: String) -> Dictionary:
-	var tree := Engine.get_main_loop() as SceneTree
-	if not tree:
-		return {"ok": false, "error": "无法获取 SceneTree"}
-
-	var http := HTTPRequest.new()
-	http.timeout = 8
-	tree.root.add_child(http)
-	var err := http.request(url)
-	if err != OK:
-		http.queue_free()
-		return {"ok": false, "error": "HTTP 请求失败"}
-
-	var response: Array = await http.request_completed
-	http.queue_free()
-
-	var status_code: int = response[1]
-	var body: PackedByteArray = response[3]
-	if status_code < 200 or status_code >= 300:
-		return {"ok": false, "error": "HTTP %d" % status_code}
-
-	var text := body.get_string_from_utf8()
-	var json := JSON.new()
-	if json.parse(text) != OK or not (json.data is Dictionary):
-		return {"ok": false, "error": "JSON 解析失败"}
-	return {"ok": true, "data": json.data}
 
 
 static func _photo_titles(items: Array) -> PackedStringArray:

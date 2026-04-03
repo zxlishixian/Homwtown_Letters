@@ -1,0 +1,240 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/agent_debug_scene.gd" id="1"]
+
+[sub_resource type="StyleBoxFlat" id="1"]
+bg_color = Color(0.968627, 0.960784, 0.937255, 0.98)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.658824, 0.835294, 0.729412, 0.84)
+corner_radius_top_left = 18
+corner_radius_top_right = 18
+corner_radius_bottom_right = 18
+corner_radius_bottom_left = 18
+content_margin_left = 24.0
+content_margin_top = 22.0
+content_margin_right = 24.0
+content_margin_bottom = 22.0
+
+[sub_resource type="StyleBoxFlat" id="2"]
+bg_color = Color(0.94902, 0.976471, 0.956863, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.686275, 0.796078, 0.921569, 0.78)
+corner_radius_top_left = 14
+corner_radius_top_right = 14
+corner_radius_bottom_right = 14
+corner_radius_bottom_left = 14
+content_margin_left = 18.0
+content_margin_top = 16.0
+content_margin_right = 18.0
+content_margin_bottom = 16.0
+
+[node name="AgentDebugScene" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1")
+
+[node name="Scroll" type="ScrollContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Margin" type="MarginContainer" parent="Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/margin_left = 14
+theme_override_constants/margin_top = 8
+theme_override_constants/margin_right = 14
+theme_override_constants/margin_bottom = 12
+
+[node name="VBox" type="VBoxContainer" parent="Scroll/Margin"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 18
+
+[node name="HeaderPanel" type="PanelContainer" parent="Scroll/Margin/VBox"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("1")
+
+[node name="HeaderVBox" type="VBoxContainer" parent="Scroll/Margin/VBox/HeaderPanel"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Title" type="Label" parent="Scroll/Margin/VBox/HeaderPanel/HeaderVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.21, 0.17, 0.12, 1)
+theme_override_font_sizes/font_size = 28
+text = "故乡 Agent · 开发者观察页"
+
+[node name="Desc" type="Label" parent="Scroll/Margin/VBox/HeaderPanel/HeaderVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.4, 0.32, 0.24, 0.82)
+theme_override_font_sizes/font_size = 14
+text = "这里会显示当前故乡骨架、证据库、搜索日志、图片影响和过去的我画像。玩家默认看不到这一页。"
+autowrap_mode = 2
+
+[node name="StatusLabel" type="Label" parent="Scroll/Margin/VBox/HeaderPanel/HeaderVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.290196, 0.223529, 0.172549, 0.98)
+theme_override_font_sizes/font_size = 13
+text = "正在检查后端状态……"
+autowrap_mode = 2
+
+[node name="TwoCol" type="HBoxContainer" parent="Scroll/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="LeftCol" type="VBoxContainer" parent="Scroll/Margin/VBox/TwoCol"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 16
+
+[node name="BasePanel" type="PanelContainer" parent="Scroll/Margin/VBox/TwoCol/LeftCol"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("2")
+
+[node name="BaseVBox" type="VBoxContainer" parent="Scroll/Margin/VBox/TwoCol/LeftCol/BasePanel"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="BaseTitle" type="Label" parent="Scroll/Margin/VBox/TwoCol/LeftCol/BasePanel/BaseVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.21, 0.17, 0.12, 1)
+theme_override_font_sizes/font_size = 18
+text = "当前故乡档案"
+
+[node name="BaseText" type="Label" parent="Scroll/Margin/VBox/TwoCol/LeftCol/BasePanel/BaseVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.25, 0.20, 0.15, 0.96)
+theme_override_font_sizes/font_size = 13
+text = ""
+autowrap_mode = 2
+
+[node name="EvidencePanel" type="PanelContainer" parent="Scroll/Margin/VBox/TwoCol/LeftCol"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("2")
+
+[node name="EvidenceVBox" type="VBoxContainer" parent="Scroll/Margin/VBox/TwoCol/LeftCol/EvidencePanel"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="EvidenceTitle" type="Label" parent="Scroll/Margin/VBox/TwoCol/LeftCol/EvidencePanel/EvidenceVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.21, 0.17, 0.12, 1)
+theme_override_font_sizes/font_size = 18
+text = "证据库内容"
+
+[node name="EvidenceText" type="Label" parent="Scroll/Margin/VBox/TwoCol/LeftCol/EvidencePanel/EvidenceVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.25, 0.20, 0.15, 0.96)
+theme_override_font_sizes/font_size = 13
+text = ""
+autowrap_mode = 2
+
+[node name="MemoryPanel" type="PanelContainer" parent="Scroll/Margin/VBox/TwoCol/LeftCol"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("2")
+
+[node name="MemoryVBox" type="VBoxContainer" parent="Scroll/Margin/VBox/TwoCol/LeftCol/MemoryPanel"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="MemoryTitle" type="Label" parent="Scroll/Margin/VBox/TwoCol/LeftCol/MemoryPanel/MemoryVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.21, 0.17, 0.12, 1)
+theme_override_font_sizes/font_size = 18
+text = "单条记忆影响"
+
+[node name="MemoryText" type="Label" parent="Scroll/Margin/VBox/TwoCol/LeftCol/MemoryPanel/MemoryVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.25, 0.20, 0.15, 0.96)
+theme_override_font_sizes/font_size = 13
+text = ""
+autowrap_mode = 2
+
+[node name="RightCol" type="VBoxContainer" parent="Scroll/Margin/VBox/TwoCol"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 16
+
+[node name="ProfilePanel" type="PanelContainer" parent="Scroll/Margin/VBox/TwoCol/RightCol"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("2")
+
+[node name="ProfileVBox" type="VBoxContainer" parent="Scroll/Margin/VBox/TwoCol/RightCol/ProfilePanel"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="ProfileTitle" type="Label" parent="Scroll/Margin/VBox/TwoCol/RightCol/ProfilePanel/ProfileVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.21, 0.17, 0.12, 1)
+theme_override_font_sizes/font_size = 18
+text = "过去的我画像"
+
+[node name="ProfileText" type="Label" parent="Scroll/Margin/VBox/TwoCol/RightCol/ProfilePanel/ProfileVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.25, 0.20, 0.15, 0.96)
+theme_override_font_sizes/font_size = 13
+text = ""
+autowrap_mode = 2
+
+[node name="DiffPanel" type="PanelContainer" parent="Scroll/Margin/VBox/TwoCol/RightCol"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("2")
+
+[node name="DiffVBox" type="VBoxContainer" parent="Scroll/Margin/VBox/TwoCol/RightCol/DiffPanel"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="DiffTitle" type="Label" parent="Scroll/Margin/VBox/TwoCol/RightCol/DiffPanel/DiffVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.21, 0.17, 0.12, 1)
+theme_override_font_sizes/font_size = 18
+text = "最近变化与差异"
+
+[node name="DiffText" type="Label" parent="Scroll/Margin/VBox/TwoCol/RightCol/DiffPanel/DiffVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.25, 0.20, 0.15, 0.96)
+theme_override_font_sizes/font_size = 13
+text = ""
+autowrap_mode = 2
+
+[node name="LogsPanel" type="PanelContainer" parent="Scroll/Margin/VBox/TwoCol/RightCol"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("2")
+
+[node name="LogsVBox" type="VBoxContainer" parent="Scroll/Margin/VBox/TwoCol/RightCol/LogsPanel"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="LogsTitle" type="Label" parent="Scroll/Margin/VBox/TwoCol/RightCol/LogsPanel/LogsVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.21, 0.17, 0.12, 1)
+theme_override_font_sizes/font_size = 18
+text = "搜索日志与图片影响链"
+
+[node name="LogsText" type="Label" parent="Scroll/Margin/VBox/TwoCol/RightCol/LogsPanel/LogsVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.25, 0.20, 0.15, 0.96)
+theme_override_font_sizes/font_size = 13
+text = ""
+autowrap_mode = 2
