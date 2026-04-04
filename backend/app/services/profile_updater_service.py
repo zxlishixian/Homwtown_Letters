@@ -26,6 +26,10 @@ class ProfileUpdaterService:
         scene_type_scores: dict[str, float] = {}
         motif_scores: dict[str, float] = {}
         recent_scores: dict[str, float] = {}
+        recent_place_scores: dict[str, float] = {}
+        recent_place_meta: dict[str, dict[str, Any]] = {}
+        emerging_place_scores: dict[str, float] = {}
+        emerging_place_meta: dict[str, dict[str, Any]] = {}
 
         for item in memories:
             analysis = item.get("analysis") or item.get("analysis_result") or {}
@@ -44,7 +48,8 @@ class ProfileUpdaterService:
             if mature_weight >= 0.18:
                 profile["mature_memory_count"] += 1
 
-            self._accumulate(place_scores, self._as_list(analysis.get("place_candidates", [])), mature_weight)
+            normalized_places = self._normalized_places(analysis.get("place_candidates", []), hometown_profile)
+            self._accumulate(place_scores, normalized_places, mature_weight)
             self._accumulate(sensory_scores, self._as_list(analysis.get("sensory", [])), mature_weight * soft_bias)
             self._accumulate(emotion_scores, self._as_list(analysis.get("emotion", [])), mature_weight * soft_bias)
             self._accumulate(disposition_scores, self._as_list(analysis.get("narrative_tone", [])), mature_weight * soft_bias)
@@ -52,6 +57,21 @@ class ProfileUpdaterService:
             self._accumulate(attention_scores, self._as_list(analysis.get("visual_clues", [])), mature_weight)
             self._accumulate(object_scores, self._as_list(analysis.get("objects", [])), mature_weight * 0.8)
             self._accumulate(scene_type_scores, [str(analysis.get("scene_type", "")).strip()], mature_weight)
+            self._accumulate_place_state(
+                recent_place_scores,
+                recent_place_meta,
+                normalized_places,
+                recent_weight,
+                day_recorded,
+            )
+            emerging_weight = max(recent_weight * 0.45, mature_weight * 0.55)
+            self._accumulate_place_state(
+                emerging_place_scores,
+                emerging_place_meta,
+                normalized_places,
+                emerging_weight,
+                day_recorded,
+            )
 
             motifs = (
                 self._as_list(analysis.get("objects", []))
@@ -73,6 +93,15 @@ class ProfileUpdaterService:
         profile["scene_type_biases"] = self._top_items(scene_type_scores, 4)
         profile["recurring_objects"] = recurring_objects
         profile["emerging_themes"] = profile["recent_memory_signals"]
+        strong_places = self._strong_place_names(profile.get("latent_place_affinities", []))
+        profile["recent_place_signals"] = self._top_place_state(recent_place_scores, recent_place_meta, 8)
+        profile["emerging_places"] = self._top_place_state(
+            emerging_place_scores,
+            emerging_place_meta,
+            12,
+            strong_places,
+            0.15,
+        )
         profile["summary"] = self._build_summary(profile, hometown_profile)
         return profile
 
@@ -93,8 +122,10 @@ class ProfileUpdaterService:
             "scene_type_biases": [],
             "recurring_objects": [],
             "emerging_themes": [],
+            "recent_place_signals": [],
+            "emerging_places": [],
             "summary": "过去的我还没有明显成形，更多只是一些松散但温柔的故乡印象。",
-            "profile_version": "backend_profile_v1",
+            "profile_version": "backend_profile_v2",
         }
 
     def _maturity_weight(self, age: int) -> float:
@@ -130,8 +161,60 @@ class ProfileUpdaterService:
                 continue
             store[key] = float(store.get(key, 0.0)) + weight
 
+    def _accumulate_place_state(
+        self,
+        score_store: dict[str, float],
+        meta_store: dict[str, dict[str, Any]],
+        places: list[str],
+        weight: float,
+        day_recorded: int,
+    ) -> None:
+        for place in places:
+            key = str(place).strip()
+            if not key:
+                continue
+            score_store[key] = float(score_store.get(key, 0.0)) + weight
+            meta = meta_store.setdefault(key, {
+                "first_seen_day": day_recorded,
+                "last_seen_day": day_recorded,
+                "support_count": 0,
+            })
+            meta["first_seen_day"] = min(int(meta.get("first_seen_day", day_recorded)), day_recorded)
+            meta["last_seen_day"] = max(int(meta.get("last_seen_day", day_recorded)), day_recorded)
+            meta["support_count"] = int(meta.get("support_count", 0)) + 1
+
     def _top_items(self, store: dict[str, float], limit: int) -> list[dict[str, Any]]:
         items = [{"name": name, "score": score} for name, score in store.items() if str(name).strip()]
+        items.sort(key=lambda x: x["score"], reverse=True)
+        return items[:limit]
+
+    def _top_place_state(
+        self,
+        score_store: dict[str, float],
+        meta_store: dict[str, dict[str, Any]],
+        limit: int,
+        exclude_names: set[str] | None = None,
+        min_score: float = 0.0,
+    ) -> list[dict[str, Any]]:
+        exclude_names = exclude_names or set()
+        items: list[dict[str, Any]] = []
+        for name, score in score_store.items():
+            clean_name = str(name).strip()
+            if (
+                not clean_name
+                or clean_name in exclude_names
+                or self._place_token(clean_name) in exclude_names
+                or float(score) < min_score
+            ):
+                continue
+            meta = meta_store.get(clean_name, {})
+            items.append({
+                "name": clean_name,
+                "score": round(float(score), 4),
+                "first_seen_day": int(meta.get("first_seen_day", 0)),
+                "last_seen_day": int(meta.get("last_seen_day", 0)),
+                "support_count": int(meta.get("support_count", 0)),
+            })
         items.sort(key=lambda x: x["score"], reverse=True)
         return items[:limit]
 
@@ -168,6 +251,71 @@ class ProfileUpdaterService:
             if name:
                 names.append(name)
         return names
+
+    def _normalized_places(self, value: Any, hometown_profile: dict[str, Any]) -> list[str]:
+        raw_places = self._as_list(value)
+        result: list[str] = []
+        seen: set[str] = set()
+        for raw in raw_places:
+            normalized = self._normalize_place_name(raw, hometown_profile)
+            if not normalized:
+                continue
+            token = self._place_token(normalized)
+            if token in seen:
+                continue
+            seen.add(token)
+            result.append(normalized)
+        return result
+
+    def _normalize_place_name(self, place: str, hometown_profile: dict[str, Any]) -> str:
+        text = str(place).strip()
+        if not text:
+            return ""
+        lower = text.lower()
+        county = str(hometown_profile.get("county", "")).strip()
+        city = str(hometown_profile.get("city", "")).strip()
+        hometown_name = str(hometown_profile.get("hometownName", "")).strip()
+        if "dongjiang" in lower and "lake" in lower:
+            return "东江湖"
+        if "zixing" in lower:
+            return county or hometown_name or city or "资兴市"
+        if "liyujiang" in lower:
+            return "鲤鱼江大桥"
+        aliases = {
+            "东江大坝": "大坝",
+            "东江湖大坝": "大坝",
+            "资兴": county or hometown_name or "资兴市",
+            "资兴市": county or hometown_name or "资兴市",
+            "郴州市": city or "郴州市",
+            "湖南省": str(hometown_profile.get("province", "")).strip() or "湖南省",
+        }
+        if text in aliases:
+            return aliases[text]
+        cleaned = text.replace("（", "(").replace("）", ")")
+        for suffix in ["风景区", "景区", "旅游区"]:
+            if cleaned.endswith(suffix) and len(cleaned) > len(suffix) + 1:
+                cleaned = cleaned[: -len(suffix)]
+                break
+        return cleaned.strip()
+
+    def _place_token(self, place: str) -> str:
+        token = str(place).strip().lower().replace(" ", "")
+        for suffix in ["省", "市", "区", "县", "镇", "街道"]:
+            if token.endswith(suffix):
+                token = token[: -len(suffix)]
+        return token
+
+    def _strong_place_names(self, items: list[dict[str, Any]]) -> set[str]:
+        strong: set[str] = set()
+        for item in items[:5]:
+            name = str(item.get("name", "")).strip()
+            score = float(item.get("score", 0.0))
+            if not name:
+                continue
+            if score >= 0.35:
+                strong.add(name)
+                strong.add(self._place_token(name))
+        return strong
 
     def _build_summary(self, profile: dict[str, Any], hometown_profile: dict[str, Any]) -> str:
         hometown_name = str(hometown_profile.get("hometownName", "故乡"))

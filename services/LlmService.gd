@@ -56,21 +56,29 @@ static func chat_completion(settings: Dictionary, prompt: String, max_tokens: in
 	var err := http.request(url, headers, HTTPClient.METHOD_POST, json_body)
 	if err != OK:
 		http.queue_free()
-		return {"ok": false, "error": "HTTP 请求失败：%d" % err}
+		return {"ok": false, "error": "文本模型请求失败：%s" % _http_request_error_label(err)}
 
 	var response: Array = await http.request_completed
 	http.queue_free()
 
+	var request_result: int = int(response[0])
 	var status_code: int = response[1]
 	var resp_body: PackedByteArray = response[3]
 	var resp_text := resp_body.get_string_from_utf8()
 
+	if request_result != HTTPRequest.RESULT_SUCCESS:
+		return {"ok": false, "error": "文本模型请求失败：%s" % _http_result_label(request_result)}
+
 	if status_code < 200 or status_code >= 300:
-		return {"ok": false, "error": "文本模型请求失败：%d %s" % [status_code, resp_text.left(200)]}
+		var provider_error := _extract_provider_error(resp_text)
+		return {"ok": false, "error": _build_http_error_message("文本模型请求失败", status_code, provider_error, resp_text)}
 
 	var json := JSON.new()
 	if json.parse(resp_text) != OK:
-		return {"ok": false, "error": "返回 JSON 解析失败。"}
+		var parse_message := "invalid JSON response"
+		if json.get_error_message() != "":
+			parse_message = "%s (line %d)" % [json.get_error_message(), json.get_error_line()]
+		return {"ok": false, "error": "文本模型请求失败：%s" % parse_message}
 
 	var data: Dictionary = json.data if json.data is Dictionary else {}
 	var choices: Array = data.get("choices", [])
@@ -114,3 +122,76 @@ static func test_connection(settings: Dictionary) -> Dictionary:
 	if parsed.get("status", "") == "ok":
 		return {"ok": true, "message": parsed.get("message", "连接成功")}
 	return {"ok": false, "error": "模型返回格式不正确。"}
+
+
+static func _extract_provider_error(resp_text: String) -> Dictionary:
+	var json := JSON.new()
+	if json.parse(resp_text) != OK or not (json.data is Dictionary):
+		return {}
+	var data: Dictionary = json.data
+	if data.get("error", null) is Dictionary:
+		return data.get("error", {})
+	return {}
+
+
+static func _build_http_error_message(prefix: String, status_code: int, provider_error: Dictionary, resp_text: String) -> String:
+	var message := ""
+	var code := ""
+	var type := ""
+	if not provider_error.is_empty():
+		message = str(provider_error.get("message", "")).strip_edges()
+		code = str(provider_error.get("code", "")).strip_edges()
+		type = str(provider_error.get("type", "")).strip_edges()
+	var parts: PackedStringArray = []
+	if message != "":
+		parts.append(message)
+	if code != "":
+		parts.append("code: %s" % code)
+	if type != "":
+		parts.append("type: %s" % type)
+	if not parts.is_empty():
+		return "%s：HTTP %d, %s" % [prefix, status_code, ", ".join(parts)]
+	var raw := resp_text.strip_edges()
+	if raw == "":
+		raw = "empty response body"
+	return "%s：HTTP %d, %s" % [prefix, status_code, raw.left(240)]
+
+
+static func _http_request_error_label(err: int) -> String:
+	if err == ERR_CANT_CONNECT:
+		return "connection refused"
+	if err == ERR_CANT_RESOLVE:
+		return "cannot resolve host"
+	if err == ERR_TIMEOUT:
+		return "timeout"
+	return error_string(err)
+
+
+static func _http_result_label(result: int) -> String:
+	match result:
+		HTTPRequest.RESULT_CANT_RESOLVE:
+			return "cannot resolve host"
+		HTTPRequest.RESULT_CANT_CONNECT:
+			return "connection refused"
+		HTTPRequest.RESULT_CONNECTION_ERROR:
+			return "connection error"
+		HTTPRequest.RESULT_TLS_HANDSHAKE_ERROR:
+			return "TLS handshake error"
+		HTTPRequest.RESULT_NO_RESPONSE:
+			return "no response"
+		HTTPRequest.RESULT_BODY_SIZE_LIMIT_EXCEEDED:
+			return "body size limit exceeded"
+		HTTPRequest.RESULT_BODY_DECOMPRESS_FAILED:
+			return "body decompress failed"
+		HTTPRequest.RESULT_REQUEST_FAILED:
+			return "request failed"
+		HTTPRequest.RESULT_DOWNLOAD_FILE_CANT_OPEN:
+			return "download file can't open"
+		HTTPRequest.RESULT_DOWNLOAD_FILE_WRITE_ERROR:
+			return "download file write error"
+		HTTPRequest.RESULT_REDIRECT_LIMIT_REACHED:
+			return "redirect limit reached"
+		HTTPRequest.RESULT_TIMEOUT:
+			return "timeout"
+		_:
+			return "transport error %d" % result

@@ -24,6 +24,9 @@ var memories: Array = []
 var past_self_profile: Dictionary = {}
 var viewed_postcard_ids: Array = []
 var latest_daily: Dictionary = {}
+var pending_intent: Dictionary = {}
+var letter_signals: Array = []
+var pending_search_queries: Array = []
 var is_initialized: bool = false
 
 
@@ -47,6 +50,9 @@ func initialize_game(input: Dictionary, profile: Dictionary) -> void:
 	past_self_profile = {}
 	viewed_postcard_ids = []
 	latest_daily = {}
+	pending_intent = {}
+	letter_signals = []
+	pending_search_queries = []
 	is_initialized = true
 	_unlock_initial_places()
 	SaveManager.save_game()
@@ -67,6 +73,9 @@ func reset_progress() -> void:
 	past_self_profile = {}
 	viewed_postcard_ids = []
 	latest_daily = {}
+	pending_intent = {}
+	letter_signals = []
+	pending_search_queries = []
 	is_initialized = false
 	SaveManager.delete_save()
 	state_changed.emit()
@@ -144,6 +153,9 @@ func to_save_dict() -> Dictionary:
 		"past_self_profile": past_self_profile,
 		"viewed_postcard_ids": viewed_postcard_ids,
 		"latest_daily": latest_daily,
+		"pending_intent": pending_intent,
+		"letter_signals": letter_signals,
+		"pending_search_queries": pending_search_queries,
 	}
 
 
@@ -161,6 +173,9 @@ func _restore_from_save(data: Dictionary) -> void:
 	past_self_profile = data.get("past_self_profile", {})
 	viewed_postcard_ids = data.get("viewed_postcard_ids", [])
 	latest_daily = data.get("latest_daily", {})
+	pending_intent = data.get("pending_intent", {})
+	letter_signals = data.get("letter_signals", [])
+	pending_search_queries = data.get("pending_search_queries", [])
 	if today_postcards.is_empty() and not collected_postcards.is_empty():
 		today_postcards = collected_postcards.slice(0, mini(collected_postcards.size(), 3))
 	if past_self_profile.is_empty() and not memories.is_empty():
@@ -172,6 +187,40 @@ func add_letter(entry: Dictionary) -> void:
 	if letters.size() > 30:
 		letters.resize(30)
 	preferences["last_message"] = entry.get("text", "")
+	SaveManager.save_game()
+	state_changed.emit()
+
+
+func set_pending_intent(intent: Dictionary) -> void:
+	pending_intent = intent.duplicate(true) if not intent.is_empty() else {}
+	SaveManager.save_game()
+	state_changed.emit()
+
+
+func clear_pending_intent() -> void:
+	pending_intent = {}
+	SaveManager.save_game()
+	state_changed.emit()
+
+
+func add_letter_signal(signal_data: Dictionary) -> void:
+	if signal_data.is_empty():
+		return
+	letter_signals.push_front(signal_data.duplicate(true))
+	if letter_signals.size() > 20:
+		letter_signals.resize(20)
+	SaveManager.save_game()
+	state_changed.emit()
+
+
+func add_pending_search_queries(queries: Array) -> void:
+	for query in queries:
+		var text := str(query).strip_edges()
+		if text == "":
+			continue
+		pending_search_queries.push_front(text)
+	if pending_search_queries.size() > 20:
+		pending_search_queries.resize(20)
 	SaveManager.save_game()
 	state_changed.emit()
 
@@ -300,6 +349,13 @@ func _normalize_postcard(postcard: Dictionary) -> Dictionary:
 	var effective_image_size := str(postcard.get("effective_image_size", ""))
 	var used_size_fallback := bool(postcard.get("used_size_fallback", false))
 	var size_fallback_reason := str(postcard.get("size_fallback_reason", ""))
+	var used_image_fallback := bool(postcard.get("used_image_fallback", false))
+	var image_generation_error := str(postcard.get("image_generation_error", ""))
+	var image_failure_reason := str(postcard.get("image_failure_reason", ""))
+	var image_provider_status_code := int(postcard.get("image_provider_status_code", 0))
+	var image_provider_error_message := str(postcard.get("image_provider_error_message", ""))
+	var image_provider_error_code := str(postcard.get("image_provider_error_code", ""))
+	var image_provider_error_type := str(postcard.get("image_provider_error_type", ""))
 	return {
 		"id": str(postcard.get("id", "postcard-%d" % Time.get_unix_time_from_system())),
 		"date": created_at,
@@ -313,6 +369,13 @@ func _normalize_postcard(postcard: Dictionary) -> Dictionary:
 		"effective_image_size": effective_image_size,
 		"used_size_fallback": used_size_fallback,
 		"size_fallback_reason": size_fallback_reason,
+		"used_image_fallback": used_image_fallback,
+		"image_generation_error": image_generation_error,
+		"image_failure_reason": image_failure_reason,
+		"image_provider_status_code": image_provider_status_code,
+		"image_provider_error_message": image_provider_error_message,
+		"image_provider_error_code": image_provider_error_code,
+		"image_provider_error_type": image_provider_error_type,
 		"title": str(postcard.get("title", "")),
 		"body": text_content,
 		"place": location,

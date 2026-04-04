@@ -34,6 +34,9 @@ class StoreTool:
         past_self_profile = self.store.load_json(user_id, "past_self_profile", {})
         if not past_self_profile and profile_timeline:
             past_self_profile = profile_timeline[-1].get("profile", {})
+        if isinstance(past_self_profile, dict):
+            past_self_profile.setdefault("recent_place_signals", [])
+            past_self_profile.setdefault("emerging_places", [])
         return {
             "base_profile": self.store.load_json(user_id, "hometown_base_profile", {}),
             "evidence_cache": self.store.load_json(user_id, "evidence_cache", {"base_profile": {}, "scene_evidence": {}, "real_web_evidence": {}, "fallback_geo_hints": {}, "image_evidence": [], "query_history": []}),
@@ -47,6 +50,20 @@ class StoreTool:
             self.store.save_json(user_id, "evidence_cache", self._retrieval_service.sanitize_cache(world["evidence_cache"]))
         if "past_self_profile" in world and isinstance(world["past_self_profile"], dict) and world["past_self_profile"]:
             self.store.save_json(user_id, "past_self_profile", world["past_self_profile"])
+
+    def load_scene_library(self, user_id: str) -> dict[str, Any]:
+        return self.store.load_json(
+            user_id,
+            "scene_library",
+            {
+                "version": "scene_library_v1",
+                "updated_at": "",
+                "scenes": [],
+            },
+        )
+
+    def save_scene_library(self, user_id: str, data: dict[str, Any]) -> None:
+        self.store.save_json(user_id, "scene_library", data)
 
     def append_agent_log(self, user_id: str, entry: dict[str, Any]) -> None:
         self.store.append_log(user_id, "agent_log", entry)

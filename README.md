@@ -14,6 +14,11 @@
 - `real_web_evidence` 已经开始稳定增长，不再只依赖本地种子与 fallback
 - `generation_context` 已经接管明信片生成主链
 - 搜索到的真实信息已经可以被融合进最终生成的图片，而不再只是停留在日志或缓存里
+- 后端已经新增 `Scene Library` 层，系统开始从“生活场景”而不只是“地点标签”进行采样
+- `selected_scene` 已进入 `generation_context`，并作为图像生成的主场景骨架
+- 写信已经不再只是 flavor 文本，而是会生成 `pending_intent` 与 `letter_signal`
+- 写信既能短期影响 next day 的去向，也能长期把新地点 / 新方向种进故乡 world model
+- 系统已经开始从 Closed World 走向 Open World：即使玩家写到当前系统从未见过的新地点，也会被接住并触发后续世界扩展
 
 这意味着项目已经从“会生成故乡感的内容”，推进到了“会逐步长出更像真实家乡的世界模型”这一阶段。
 
@@ -39,6 +44,8 @@
 - **明信片堆叠系统**：当天收到的明信片会以 stack 形式叠放，可逐张点开
 - **明信片详情弹窗**：支持查看、关闭、继续看下一张
 - **写信系统**：写给过去的自己，作为较显性的未来影响输入
+- **写信 = Intent + World Update Trigger**：写信会生成 `pending_intent`（短期行为约束）与 `letter_signal`（长期地点信号），而不再只是 prompt 背景材料
+- **开放地点注入**：写信提到的地点即使尚未存在于 `placesForDailyScenes / Scene Library / evidence` 中，也会被识别成新地点候选并接入系统
 - **记忆系统**：支持文本为主、并为图片 / 视频 / 音频保留接口
 - **记忆册视图**：玩家默认只看到原始记忆、时间、标签和温柔状态提示，不会直接看到结构化 JSON
 - **沉浸式画像展示**：Memory 页会把“过去的我”转成玩家可读的模块，例如“我总会想起的地方”“我会先注意到的东西”“过去的我是个怎样的小孩”
@@ -48,10 +55,14 @@
 - **Past Self Profile**：把原始记忆慢慢沉淀成“过去的我”的长期画像
 - **记忆调试页**：保留开发调试入口，用于查看“过去的我”当前被塑造成什么样
 - **后端故乡证据系统**：基础故乡建库、记忆理解、图片理解、搜索 query 生成、联网检索、证据缓存与融合都迁移到后端
+- **Scene Library（场景库）**：后端会从 `memory + evidence` 中逐步长出多个局部生活场景，scene 是“局部空间片段 / 生活瞬间”，不是简单 place 标签
+- **Scene Anchor 边界规则**：每个 scene 带 `scene_anchor`，用于约束局部空间边界，避免“大坝 + 吊桥 + 校门”这类跨场景元素被错误拼到同一 scene
 - **故乡证据先种子后补强**：初始化时先立刻写入本地故乡骨架与场景种子证据，外部搜索在后台慢慢补强，避免首次进入或写记忆时卡住
 - **真实场景检索层**：Godot 端只保留本地证据整理；真正的联网搜索只在后端执行
 - **真实网页证据接入生成**：`real_web_evidence` 会进入 `generation_context` 并参与图像生成，不再只是缓存或调试信息
-- **图像 prompt 视觉约束增强**：生成时会把真实证据进一步转成可画的细节、前景遮挡、非对称构图和“随手拍”视角，降低统一湖景模板构图
+- **Scene-driven 图像生成**：图像 prompt 已改为先画 `selected_scene`，再用 evidence 补真实性细节，降低固定“湖边模板”的主导性
+- **镜头随机化与跨场景抑制**：图像 prompt 会加入 `camera_mode`，并禁止把不属于当前 scene 的大坝 / 吊桥 / 校门 / 小潭等远景地标硬拼进同一张图
+- **模型测试与正式生成错误透明化**：设置页模型测试会显示真实 provider 错误；正式出图失败时，明信片元数据也会保留真实错误原因、状态码和 provider error 字段
 - **横图优先生成**：明信片图片默认按 16:9 横图生成，provider 不支持时会自动降级并记录实际生效尺寸
 - **明信片收藏页**：网格展示、筛选、点击查看详情
 - **设置页**：文本模型 / 图像模型 / 背景音乐统一配置
@@ -149,7 +160,19 @@
 ### 2. 写信
 
 - 写信页用于给“过去的自己”留下主动性的提醒、建议、安慰和方向
-- 这类内容在生成时影响更直接，偏向“今天会怎么发生”
+- 这类内容现在不再只是“给 prompt 提供一点气氛”
+- 系统会优先尝试把信解析成：
+  - `pending_intent`
+  - `letter_signal`
+- `pending_intent` 用来约束 next day：
+  - 更可能去哪里
+  - `currentPlace` 如何落地
+  - `eventSummary` 如何变成“我真的去了”
+- `letter_signal` 用来推动故乡长期成长：
+  - 进入 memory/world model
+  - 增加 recent place signal
+  - 触发后续 scene / evidence / search 方向
+- 即使玩家写到的是当前系统没见过的新地点，系统也会尽量把它接成一个新的地点方向，而不是直接忽略
 
 ### 3. 记忆
 
@@ -172,11 +195,23 @@
 
 当前生成链路大致为：
 
-`故乡基础档案 + 证据缓存 + 玩家写信 + past_self_profile + 最近记忆分析 + 今日动作`
-→ 生成当日场景
+`故乡基础档案 + 证据缓存 + 玩家写信 + past_self_profile + 最近记忆分析 + Scene Library + 今日动作`
+→ 生成当日 daily 状态
+→ 选择 `selected_scene`
 → 生成明信片文案
 → 生成图像提示词
 → 图像模型绘制图片
+
+当前这几层的职责已经基本拆开：
+
+- `daily`
+  - 更像“今天发生了什么”
+- `selected_scene`
+  - 更像“今天到底画哪一个生活场景”
+- `evidence`
+  - 更像“这个 scene 长得像不像真的”
+- `past_self_profile`
+  - 更像“这个故乡世界长期偏向什么”
 
 当前图像生成会优先请求横向尺寸，默认是 `1536x1024`。如果当前 provider / model 不支持这个尺寸，系统会自动尝试更兼容的横图尺寸，并把：
 
@@ -185,6 +220,16 @@
 - `used_size_fallback`
 
 写进明信片元数据，方便后续调试。
+
+如果正式图像生成失败，系统还会把这些真实错误信息一并写入明信片元数据，方便定位 provider / 参数 / 网络问题：
+
+- `used_image_fallback`
+- `image_generation_error`
+- `image_failure_reason`
+- `image_provider_status_code`
+- `image_provider_error_message`
+- `image_provider_error_code`
+- `image_provider_error_type`
 
 ## 目录结构
 
@@ -205,11 +250,12 @@
 │           ├── evidence_retrieval_service.py
 │           ├── evidence_cache_store.py
 │           ├── evidence_fusion_service.py
-│           └── profile_updater_service.py
+│           ├── profile_updater_service.py
+│           └── scene_library_service.py
 ├── autoload/
 │   ├── ApiClient.gd              # API 适配层，推进一天 / 保存记忆 / 保存信件
 │   ├── AudioManager.gd           # 全局背景音乐管理
-│   ├── GameState.gd              # 全局状态、存档中的明信片 / 信件 / 记忆 / 过去的我画像
+│   ├── GameState.gd              # 全局状态、存档中的明信片 / 信件 / 记忆 / 过去的我画像 / pending_intent / letter_signals
 │   ├── SaveManager.gd            # 游戏存档持久化
 │   ├── SceneRouter.gd            # 场景切换
 │   └── SettingsManager.gd        # 设置持久化（文本模型 / 图像模型 / 音频）
@@ -248,7 +294,7 @@
 │   ├── LlmService.gd             # 文本模型调用
 │   ├── ImageService.gd           # 图像模型调用
 │   ├── BackendApiService.gd      # Godot -> 后端桥接
-│   ├── PromptBuilder.gd          # Prompt 生成
+│   ├── PromptBuilder.gd          # 文本 / 图像 Prompt 生成（已支持 selected_scene 主导）
 │   ├── MemoryStore.gd            # 原始记忆标准化
 │   ├── MemoryInterpreter.gd      # 旧规则提取 / fallback 与兼容层
 │   ├── MemoryInterpreterLLM.gd   # 单条记忆的 LLM 结构化分析
@@ -269,6 +315,10 @@
   - 更偏主动影响未来
   - 影响更直接
   - 更容易作用于“今天会发生什么 / 今天会怎么回应你”
+  - 当前已经会生成：
+    - `pending_intent`
+    - `letter_signal`
+  - 前者用于 next day 的短期行为约束，后者用于把新地点 / 新方向种进 world model
 
 - **记忆**
   - 更偏长期塑造过去的我

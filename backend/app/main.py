@@ -12,6 +12,7 @@ from .services.evidence_retrieval_service import EvidenceRetrievalService
 from .services.hometown_bootstrap_service import HometownBootstrapService
 from .services.memory_analysis_service import MemoryAnalysisService
 from .services.profile_updater_service import ProfileUpdaterService
+from .services.scene_library_service import SceneLibraryService
 from .tools.extract_tool import ExtractTool
 from .tools.image_analyze_tool import ImageAnalyzeTool
 from .tools.search_tool import SearchTool
@@ -27,6 +28,7 @@ memory_analysis_service = MemoryAnalysisService()
 fusion_service = EvidenceFusionService()
 profile_updater_service = ProfileUpdaterService()
 store_tool = StoreTool(store)
+scene_library_service = SceneLibraryService(store_tool)
 search_tool = SearchTool(retrieval_service)
 extract_tool = ExtractTool()
 image_analyze_tool = ImageAnalyzeTool()
@@ -70,6 +72,8 @@ class GenerationContextRequest(BaseModel):
     past_self_profile: dict[str, Any] = Field(default_factory=dict)
     image_memory_refs: list[dict[str, Any]] = Field(default_factory=list)
     recent_memory_analysis: list[dict[str, Any]] = Field(default_factory=list)
+    pending_intent: dict[str, Any] = Field(default_factory=dict)
+    letter_signals: list[dict[str, Any]] = Field(default_factory=list)
     action: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -126,6 +130,23 @@ async def api_memory_submit(body: MemorySubmitRequest, background_tasks: Backgro
     stored_profile = store.load_json(body.user_id, "past_self_profile", {})
     if not stored_profile and updated_profile:
         store.save_json(body.user_id, "past_self_profile", updated_profile)
+    evidence_cache = store.load_json(body.user_id, "evidence_cache", {
+        "base_profile": {},
+        "scene_evidence": {},
+        "real_web_evidence": {},
+        "fallback_geo_hints": {},
+        "image_evidence": [],
+        "query_history": [],
+    })
+    scene_library_service.update_from_memory(
+        body.user_id,
+        body.memory,
+        analysis,
+        evidence_cache,
+        updated_profile,
+        body.current_day,
+        body.hometown_profile,
+    )
     background_tasks.add_task(
         hometown_agent.notify_memory,
         body.user_id,
@@ -201,6 +222,15 @@ async def api_generation_context(body: GenerationContextRequest, background_task
         body.image_memory_refs,
         body.recent_memory_analysis,
     )
+    scene_library = store_tool.load_scene_library(body.user_id)
+    selected_scene = scene_library_service.select_scene(
+        scene_library,
+        body.current_day,
+        body.recent_memory_analysis,
+        body.current_place,
+        body.pending_intent,
+        body.letter_signals,
+    )
 
     authoritative_profile = store.load_json(body.user_id, "past_self_profile", {})
     if not authoritative_profile:
@@ -231,6 +261,7 @@ async def api_generation_context(body: GenerationContextRequest, background_task
         fusion_cache,
         fused,
         authoritative_profile,
+        selected_scene,
         body.current_place,
         body.current_day,
         body.daily_state,
@@ -246,6 +277,13 @@ async def api_generation_context(body: GenerationContextRequest, background_task
         "player_image_count": len(body.image_memory_refs),
         "recent_memory_count": len(body.recent_memory_analysis),
         "letter_count": len(body.player_letters),
+        "pending_intent_target": body.pending_intent.get("target", "") if body.pending_intent else "",
+        "letter_signal_count": len(body.letter_signals),
+        "selected_scene_id": selected_scene.get("id", "") if selected_scene else "",
+        "selected_scene_name": selected_scene.get("name", "") if selected_scene else "",
+        "selected_scene_type": selected_scene.get("scene_type", "") if selected_scene else "",
+        "selected_scene_score": selected_scene.get("_selection_score", 0.0) if selected_scene else 0.0,
+        "selected_scene_intent_bias": selected_scene.get("_intent_bias", 0.0) if selected_scene else 0.0,
     })
 
     return {
@@ -297,6 +335,7 @@ async def debug_hometown(user_id: str) -> dict[str, Any]:
     return {
         "base_profile": base_profile,
         "evidence_cache": evidence_cache,
+        "scene_library": store_tool.load_scene_library(user_id),
         "profile_diff": store.compare_latest_profile_snapshots(user_id),
     }
 
@@ -331,3 +370,31 @@ async def debug_agent(user_id: str) -> dict[str, Any]:
         "agent_state": store.load_json(user_id, "agent_state", {}),
         "agent_log": store.read_log(user_id, "agent_log", limit=120),
     }
+
+
+@app.get("/debug/scene-library/{user_id}")
+async def debug_scene_library(user_id: str) -> dict[str, Any]:
+    return store_tool.load_scene_library(user_id)
+
+
+@app.post("/debug/scene-library/rebuild/{user_id}")
+async def debug_rebuild_scene_library(user_id: str) -> dict[str, Any]:
+    memory_ledger = store.load_json(user_id, "memory_ledger", [])
+    evidence_cache = store.load_json(user_id, "evidence_cache", {
+        "base_profile": {},
+        "scene_evidence": {},
+        "real_web_evidence": {},
+        "fallback_geo_hints": {},
+        "image_evidence": [],
+        "query_history": [],
+    })
+    profile = store.load_json(user_id, "past_self_profile", {})
+    hometown_profile = store.load_json(user_id, "hometown_base_profile", {})
+    library = scene_library_service.rebuild_from_ledger(
+        user_id,
+        memory_ledger,
+        evidence_cache,
+        profile,
+        hometown_profile,
+    )
+    return {"ok": True, "data": library}

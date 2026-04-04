@@ -28,6 +28,11 @@ static func generate_image(settings: Dictionary, prompt: String) -> Dictionary:
 			"usedSizeFallback": false,
 			"sizeFallbackReason": "",
 			"error": "图像模型配置不完整，已使用内置明信片插图。",
+			"failureReason": "missing_config",
+			"providerStatusCode": 0,
+			"providerErrorMessage": "",
+			"providerErrorCode": "",
+			"providerErrorType": "",
 		}
 
 	var url := base_url + "/images/generations"
@@ -47,6 +52,11 @@ static func generate_image(settings: Dictionary, prompt: String) -> Dictionary:
 			"usedSizeFallback": false,
 			"sizeFallbackReason": "",
 			"error": "无法获取 SceneTree。",
+			"failureReason": "missing_scene_tree",
+			"providerStatusCode": 0,
+			"providerErrorMessage": "",
+			"providerErrorCode": "",
+			"providerErrorType": "",
 		}
 
 	var size_candidates := _build_size_candidates(settings, requested_size)
@@ -92,10 +102,37 @@ static func generate_image(settings: Dictionary, prompt: String) -> Dictionary:
 				"effectiveSize": candidate_size,
 				"usedSizeFallback": candidate_size != requested_size,
 				"sizeFallbackReason": "" if candidate_size == requested_size else "provider_rejected_requested_size",
+				"error": "",
+				"failureReason": "",
+				"providerStatusCode": int(response.get("statusCode", 0)),
+				"providerErrorMessage": "",
+				"providerErrorCode": "",
+				"providerErrorType": "",
 			}
 
 		last_error = str(response.get("error", "图像模型请求失败。"))
 		last_reason = str(response.get("reason", "request_failed"))
+		var last_status_code := int(response.get("statusCode", 0))
+		var last_provider_error: Dictionary = response.get("providerError", {})
+		var last_provider_message := str(last_provider_error.get("message", "")).strip_edges()
+		var last_provider_code := str(last_provider_error.get("code", "")).strip_edges()
+		var last_provider_type := str(last_provider_error.get("type", "")).strip_edges()
+		if i == size_candidates.size() - 1:
+			return {
+				"ok": true,
+				"imageUrl": _fallback_svg(prompt),
+				"usedFallback": true,
+				"requestedSize": requested_size,
+				"effectiveSize": _final_effective_size(size_candidates, requested_size),
+				"usedSizeFallback": _final_effective_size(size_candidates, requested_size) != requested_size,
+				"sizeFallbackReason": last_reason,
+				"error": last_error if last_error != "" else "图像模型请求失败，已使用横向占位图。",
+				"failureReason": last_reason,
+				"providerStatusCode": last_status_code,
+				"providerErrorMessage": last_provider_message,
+				"providerErrorCode": last_provider_code,
+				"providerErrorType": last_provider_type,
+			}
 
 	return {
 		"ok": true,
@@ -106,6 +143,11 @@ static func generate_image(settings: Dictionary, prompt: String) -> Dictionary:
 		"usedSizeFallback": _final_effective_size(size_candidates, requested_size) != requested_size,
 		"sizeFallbackReason": last_reason,
 		"error": last_error if last_error != "" else "图像模型请求失败，已使用横向占位图。",
+		"failureReason": last_reason,
+		"providerStatusCode": 0,
+		"providerErrorMessage": "",
+		"providerErrorCode": "",
+		"providerErrorType": "",
 	}
 
 
@@ -130,6 +172,7 @@ static func test_connection(settings: Dictionary) -> Dictionary:
 		return {"ok": false, "error": "无法获取 SceneTree。"}
 	var requested_size := resolve_requested_size(settings)
 	var size_candidates := _build_size_candidates(settings, requested_size)
+	var last_error := ""
 	for candidate in size_candidates:
 		var body := {
 			"model": model,
@@ -144,7 +187,10 @@ static func test_connection(settings: Dictionary) -> Dictionary:
 				"ok": true,
 				"message": "图像模型连接成功（请求尺寸 %s，实际尺寸 %s）" % [requested_size, str(candidate)],
 			}
-	return {"ok": false, "error": "图像模型请求失败，当前尺寸可能不被支持。"}
+		last_error = str(response.get("error", ""))
+	if last_error == "":
+		last_error = "图像模型请求失败：未知错误。"
+	return {"ok": false, "error": last_error}
 
 
 ## 回退：生成 SVG 占位明信片
@@ -176,23 +222,128 @@ static func _perform_generation_request(tree: SceneTree, url: String, headers: P
 	var err := http.request(url, headers, HTTPClient.METHOD_POST, json_body)
 	if err != OK:
 		http.queue_free()
-		return {"ok": false, "error": "HTTP 请求失败。", "reason": "request_init_failed"}
+		return {
+			"ok": false,
+			"error": "图像模型请求失败：%s" % _http_request_error_label(err),
+			"reason": "request_init_failed",
+			"statusCode": 0,
+			"providerError": {},
+		}
 
 	var response: Array = await http.request_completed
 	http.queue_free()
+	var request_result: int = int(response[0])
 	var status_code: int = response[1]
 	var resp_text: String = response[3].get_string_from_utf8()
-	if status_code < 200 or status_code >= 300:
+	if request_result != HTTPRequest.RESULT_SUCCESS:
 		return {
 			"ok": false,
-			"error": "图像模型请求失败：%d %s" % [status_code, resp_text.left(200)],
+			"error": "图像模型请求失败：%s" % _http_result_label(request_result),
+			"reason": "transport_failed",
+			"statusCode": status_code,
+			"providerError": {},
+		}
+	if status_code < 200 or status_code >= 300:
+		var provider_error := _extract_provider_error(resp_text)
+		return {
+			"ok": false,
+			"error": _build_http_error_message("图像模型请求失败", status_code, provider_error, resp_text),
 			"reason": _infer_size_failure_reason(status_code, resp_text),
+			"statusCode": status_code,
+			"providerError": provider_error,
 		}
 
 	var json := JSON.new()
 	if json.parse(resp_text) != OK:
-		return {"ok": false, "error": "返回 JSON 解析失败。", "reason": "json_parse_failed"}
-	return {"ok": true, "data": json.data if json.data is Dictionary else {}}
+		var parse_message := "invalid JSON response"
+		if json.get_error_message() != "":
+			parse_message = "%s (line %d)" % [json.get_error_message(), json.get_error_line()]
+		return {
+			"ok": false,
+			"error": "图像模型请求失败：%s" % parse_message,
+			"reason": "json_parse_failed",
+			"statusCode": status_code,
+			"providerError": {},
+		}
+	return {
+		"ok": true,
+		"data": json.data if json.data is Dictionary else {},
+		"statusCode": status_code,
+		"providerError": {},
+	}
+
+
+static func _extract_provider_error(resp_text: String) -> Dictionary:
+	var json := JSON.new()
+	if json.parse(resp_text) != OK or not (json.data is Dictionary):
+		return {}
+	var data: Dictionary = json.data
+	if data.get("error", null) is Dictionary:
+		return data.get("error", {})
+	return {}
+
+
+static func _build_http_error_message(prefix: String, status_code: int, provider_error: Dictionary, resp_text: String) -> String:
+	var message := ""
+	var code := ""
+	var type := ""
+	if not provider_error.is_empty():
+		message = str(provider_error.get("message", "")).strip_edges()
+		code = str(provider_error.get("code", "")).strip_edges()
+		type = str(provider_error.get("type", "")).strip_edges()
+	var parts: PackedStringArray = []
+	if message != "":
+		parts.append(message)
+	if code != "":
+		parts.append("code: %s" % code)
+	if type != "":
+		parts.append("type: %s" % type)
+	if not parts.is_empty():
+		return "%s：HTTP %d, %s" % [prefix, status_code, ", ".join(parts)]
+	var raw := resp_text.strip_edges()
+	if raw == "":
+		raw = "empty response body"
+	return "%s：HTTP %d, %s" % [prefix, status_code, raw.left(240)]
+
+
+static func _http_request_error_label(err: int) -> String:
+	if err == ERR_CANT_CONNECT:
+		return "connection refused"
+	if err == ERR_CANT_RESOLVE:
+		return "cannot resolve host"
+	if err == ERR_TIMEOUT:
+		return "timeout"
+	return error_string(err)
+
+
+static func _http_result_label(result: int) -> String:
+	match result:
+		HTTPRequest.RESULT_CANT_RESOLVE:
+			return "cannot resolve host"
+		HTTPRequest.RESULT_CANT_CONNECT:
+			return "connection refused"
+		HTTPRequest.RESULT_CONNECTION_ERROR:
+			return "connection error"
+		HTTPRequest.RESULT_TLS_HANDSHAKE_ERROR:
+			return "TLS handshake error"
+		HTTPRequest.RESULT_NO_RESPONSE:
+			return "no response"
+		HTTPRequest.RESULT_BODY_SIZE_LIMIT_EXCEEDED:
+			return "body size limit exceeded"
+		HTTPRequest.RESULT_BODY_DECOMPRESS_FAILED:
+			return "body decompress failed"
+		HTTPRequest.RESULT_REQUEST_FAILED:
+			return "request failed"
+		HTTPRequest.RESULT_DOWNLOAD_FILE_CANT_OPEN:
+			return "download file can't open"
+		HTTPRequest.RESULT_DOWNLOAD_FILE_WRITE_ERROR:
+			return "download file write error"
+		HTTPRequest.RESULT_REDIRECT_LIMIT_REACHED:
+			return "redirect limit reached"
+		HTTPRequest.RESULT_TIMEOUT:
+			return "timeout"
+		_:
+			return "transport error %d" % result
 
 
 static func resolve_requested_size(settings: Dictionary) -> String:

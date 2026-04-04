@@ -118,23 +118,31 @@ class HometownAgent:
         base_profile = world.get("base_profile", {})
         evidence_cache = world.get("evidence_cache", {})
         scene_evidence = evidence_cache.get("scene_evidence", {})
+        real_web_evidence = evidence_cache.get("real_web_evidence", {})
         hometown_profile = agent_state.get("hometown_profile", {})
+        past_self_profile = world.get("past_self_profile", {}) or {}
         queued_reasons = agent_state.get("queued_reasons", [])
         recent_memory_analysis = agent_state.get("recent_memory_analysis", []) or []
-
+        candidates = self._candidate_places(base_profile, hometown_profile, past_self_profile, evidence_cache, agent_state, recent_memory_analysis)
+        focus_scores = [
+            self._compute_focus_score(place_name, agent_state, past_self_profile, evidence_cache)
+            for place_name in candidates
+        ]
+        focus_scores.sort(key=lambda item: item["score"], reverse=True)
         focus_place = str(agent_state.get("last_focus_place", "")).strip()
-        if not focus_place:
-            if recent_memory_analysis:
-                focus_place = str((recent_memory_analysis[0] or {}).get("place_candidates", [""])) if isinstance(recent_memory_analysis[0], dict) else ""
-            if isinstance(focus_place, list):
-                focus_place = str(focus_place[0] if focus_place else "")
-        if not focus_place:
-            for item in hometown_profile.get("placesForDailyScenes", []):
-                if isinstance(item, dict):
-                    place_name = str(item.get("name", "")).strip()
-                    if place_name and len(scene_evidence.get(place_name, [])) < 3:
-                        focus_place = place_name
-                        break
+        if focus_scores:
+            top_choice = focus_scores[0]
+            if focus_place and focus_place != top_choice["place_name"]:
+                current_score = next((item for item in focus_scores if item["place_name"] == focus_place), None)
+                current_total = float(current_score["score"]) if current_score else 0.0
+                top_total = float(top_choice["score"])
+                current_total += self._stability_bonus(focus_place, scene_evidence, real_web_evidence)
+                if current_total >= top_total - 0.18:
+                    focus_place = focus_place
+                else:
+                    focus_place = str(top_choice["place_name"]).strip()
+            else:
+                focus_place = str(top_choice["place_name"]).strip()
         if not focus_place:
             focus_place = str(base_profile.get("hometown_name", "")).strip() or "故乡日常"
 
@@ -146,6 +154,8 @@ class HometownAgent:
             "trigger_reason": queued_reasons[0] if queued_reasons else "background",
             "gap": gap,
             "place_name": focus_place,
+            "candidate_places": [item["place_name"] for item in focus_scores[:8]],
+            "focus_scores": focus_scores[:8],
             "queries": queries[:6],
         }
 
@@ -224,6 +234,167 @@ class HometownAgent:
         if place:
             cooldowns[place] = int(cooldowns.get(place, 0)) + 1
         state["topic_cooldowns"] = cooldowns
+        last_place = str(state.get("last_selected_place", "")).strip()
+        if place:
+            if place == last_place:
+                state["selection_streak_count"] = int(state.get("selection_streak_count", 0)) + 1
+            else:
+                state["last_selected_place"] = place
+                state["selection_streak_count"] = 1
+
+    def _candidate_places(
+        self,
+        base_profile: dict[str, Any],
+        hometown_profile: dict[str, Any],
+        past_self_profile: dict[str, Any],
+        evidence_cache: dict[str, Any],
+        agent_state: dict[str, Any],
+        recent_memory_analysis: list[dict[str, Any]],
+    ) -> list[str]:
+        candidates: list[str] = []
+        seen: set[str] = set()
+
+        def add(place: str) -> None:
+            clean = str(place).strip()
+            if not clean or clean in seen:
+                return
+            seen.add(clean)
+            candidates.append(clean)
+
+        add(str(agent_state.get("last_focus_place", "")).strip())
+        for item in recent_memory_analysis[:3]:
+            if not isinstance(item, dict):
+                continue
+            for place in item.get("place_candidates", [])[:3]:
+                add(str(place))
+        for item in past_self_profile.get("recent_place_signals", [])[:6]:
+            if isinstance(item, dict):
+                add(str(item.get("name", "")))
+        for item in past_self_profile.get("emerging_places", [])[:6]:
+            if isinstance(item, dict):
+                add(str(item.get("name", "")))
+        for item in past_self_profile.get("latent_place_affinities", [])[:5]:
+            if isinstance(item, dict):
+                add(str(item.get("name", "")))
+        for item in hometown_profile.get("placesForDailyScenes", [])[:8]:
+            if isinstance(item, dict):
+                add(str(item.get("name", "")))
+        for place in list((evidence_cache.get("scene_evidence", {}) or {}).keys())[:8]:
+            add(str(place))
+        add(str(base_profile.get("hometown_name", "")).strip() or "故乡日常")
+        specific_places = [place for place in candidates if not self._is_broad_geo_name(place, {"hometown_profile": hometown_profile})]
+        if specific_places:
+            return specific_places
+        return candidates
+
+    def _compute_focus_score(
+        self,
+        place_name: str,
+        state: dict[str, Any],
+        profile: dict[str, Any],
+        cache: dict[str, Any],
+    ) -> dict[str, Any]:
+        recent_score = self._score_from_profile_list(place_name, profile.get("recent_place_signals", []))
+        emerging_score = self._score_from_profile_list(place_name, profile.get("emerging_places", []))
+        latent_score = self._score_from_profile_list(place_name, profile.get("latent_place_affinities", []))
+        scene_count = len((cache.get("scene_evidence", {}) or {}).get(place_name, []) or [])
+        real_count = len((cache.get("real_web_evidence", {}) or {}).get(place_name, []) or [])
+        evidence_gap_score = self._evidence_gap_score(scene_count, real_count)
+        recent_memory_boost = min(0.16, recent_score * 0.10 + emerging_score * 0.08)
+        latent_affinity_score = min(0.22, latent_score * 0.22)
+        neglect_bonus = self._neglect_bonus(place_name, state)
+        broad_geo_penalty = 0.18 if self._is_broad_geo_name(place_name, state) else 0.0
+        streak_penalty = self._selection_streak_penalty(place_name, state)
+        score = evidence_gap_score + recent_memory_boost + latent_affinity_score + neglect_bonus - broad_geo_penalty - streak_penalty
+        return {
+            "place_name": place_name,
+            "score": round(score, 4),
+            "evidence_gap_score": round(evidence_gap_score, 4),
+            "recent_memory_boost": round(recent_memory_boost, 4),
+            "latent_affinity_score": round(latent_affinity_score, 4),
+            "neglect_bonus": round(neglect_bonus, 4),
+            "broad_geo_penalty": round(broad_geo_penalty, 4),
+            "selection_streak_penalty": round(streak_penalty, 4),
+            "scene_count": scene_count,
+            "real_web_count": real_count,
+        }
+
+    def _score_from_profile_list(self, place_name: str, items: list[dict[str, Any]]) -> float:
+        place_token = self._place_token(place_name)
+        best = 0.0
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("name", "")).strip()
+            if not name:
+                continue
+            if name == place_name or self._place_token(name) == place_token:
+                best = max(best, float(item.get("score", 0.0)))
+        return best
+
+    def _evidence_gap_score(self, scene_count: int, real_count: int) -> float:
+        total = scene_count + real_count
+        if total <= 0:
+            return 0.18
+        if total <= 2:
+            return 0.12
+        if total <= 4:
+            return 0.07
+        if total <= 6:
+            return 0.03
+        return 0.0
+
+    def _neglect_bonus(self, place_name: str, state: dict[str, Any]) -> float:
+        counts = state.get("topic_cooldowns", {}) or {}
+        seen_count = int(counts.get(place_name, 0))
+        if seen_count <= 0:
+            return 0.07
+        if seen_count == 1:
+            return 0.04
+        if seen_count == 2:
+            return 0.02
+        return 0.0
+
+    def _stability_bonus(
+        self,
+        place_name: str,
+        scene_evidence: dict[str, list[dict[str, Any]]],
+        real_web_evidence: dict[str, list[dict[str, Any]]],
+    ) -> float:
+        scene_count = len(scene_evidence.get(place_name, []) or [])
+        real_count = len(real_web_evidence.get(place_name, []) or [])
+        if scene_count + real_count < 4:
+            return 0.14
+        return 0.06
+
+    def _selection_streak_penalty(self, place_name: str, state: dict[str, Any]) -> float:
+        last_place = str(state.get("last_selected_place", "")).strip()
+        streak_count = int(state.get("selection_streak_count", 0))
+        if not place_name or place_name != last_place:
+            return 0.0
+        if streak_count >= 3:
+            return 0.08
+        if streak_count >= 2:
+            return 0.04
+        return 0.0
+
+    def _is_broad_geo_name(self, place_name: str, state: dict[str, Any]) -> bool:
+        clean = str(place_name).strip()
+        if not clean:
+            return False
+        lower = clean.lower()
+        hometown = state.get("hometown_profile", {}) or {}
+        broad_names = {
+            str(hometown.get("province", "")).strip(),
+            str(hometown.get("city", "")).strip(),
+            str(hometown.get("county", "")).strip(),
+            str(hometown.get("hometownName", "")).strip(),
+        }
+        if clean in broad_names:
+            return True
+        if lower.endswith((" city", " county", " province")):
+            return True
+        return clean.endswith(("省", "市", "区", "县")) and len(clean) <= 4
 
     def _strip_suffix(self, text: str) -> str:
         value = text.strip()
@@ -235,3 +406,10 @@ class HometownAgent:
 
     def _clean_query(self, query: str) -> str:
         return " ".join([token for token in query.split() if token]).strip()
+
+    def _place_token(self, place: str) -> str:
+        token = str(place).strip().lower().replace(" ", "")
+        for suffix in ["省", "市", "区", "县", "镇", "街道"]:
+            if token.endswith(suffix):
+                token = token[: -len(suffix)]
+        return token

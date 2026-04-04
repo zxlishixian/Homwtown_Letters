@@ -39,6 +39,7 @@ class EvidenceFusionService:
         retrieval: dict[str, Any],
         fusion: dict[str, Any],
         past_self_profile: dict[str, Any],
+        selected_scene: dict[str, Any],
         current_place: str,
         current_day: int,
         daily_state: dict[str, Any],
@@ -46,6 +47,18 @@ class EvidenceFusionService:
         image_memory_refs: list[dict[str, Any]],
         recent_memory_analysis: list[dict[str, Any]],
     ) -> dict[str, Any]:
+        scene_context = {
+            "id": str(selected_scene.get("id", "")).strip(),
+            "name": str(selected_scene.get("name", "")).strip(),
+            "scene_type": str(selected_scene.get("scene_type", "")).strip(),
+            "primary_place": str(selected_scene.get("primary_place", "")).strip(),
+            "secondary_places": selected_scene.get("secondary_places", []) or [],
+            "summary": str(selected_scene.get("summary", "")).strip(),
+            "visual_elements": selected_scene.get("visual_elements", []) or [],
+            "sensory": selected_scene.get("sensory", []) or [],
+            "time_hint": selected_scene.get("time_hint", {}) or {},
+            "maturity": float(selected_scene.get("maturity", 0.0) or 0.0),
+        }
         return {
             "text_context": {
                 "current_place": current_place,
@@ -57,6 +70,7 @@ class EvidenceFusionService:
                 "base_profile": base_profile or {},
                 "current_scene_evidence": retrieval.get("current_scene_evidence", []),
                 "nearby_scene_evidence": retrieval.get("nearby_scene_evidence", []),
+                "scene_context": scene_context,
             },
             "image_context": {
                 "current_place": current_place,
@@ -71,12 +85,14 @@ class EvidenceFusionService:
                 }),
                 "base_profile": base_profile or {},
                 "current_scene_evidence": retrieval.get("current_scene_evidence", []),
+                "scene_context": scene_context,
             },
             "prompt_context": fusion.get("prompt_context", {
                 "memory_decides_what": [],
                 "profile_decides_how": "",
                 "evidence_decides_realism": [],
             }),
+            "selected_scene": scene_context,
         }
 
     def _image_strategy(self, image_memory_refs: list[dict[str, Any]]) -> dict[str, Any]:

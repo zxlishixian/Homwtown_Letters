@@ -53,6 +53,7 @@ func next_day(action_id: String = "") -> Dictionary:
 	var day_index: int = GameState.current_day
 	var profile: Dictionary = GameState.hometown_profile
 	var letter_context: Array = GameState.letters
+	var pending_intent: Dictionary = GameState.pending_intent
 	GameState.refresh_past_self_profile()
 	var past_self_profile: Dictionary = GameState.past_self_profile
 	# fallback only：backend 可用且后续返回权威 profile 时，这里不会成为最终主导来源。
@@ -61,7 +62,7 @@ func next_day(action_id: String = "") -> Dictionary:
 	# ── 生成每日场景 ──
 	var daily: Dictionary = {}
 	if _has_text_api():
-		var prompt := PromptBuilder.daily_scene_prompt(profile, day_index, action, letter_context, past_self_profile)
+		var prompt := PromptBuilder.daily_scene_prompt(profile, day_index, action, letter_context, past_self_profile, pending_intent)
 		var llm_result := await LlmService.chat_completion(SettingsManager.get_text_settings(), prompt)
 		if llm_result.get("ok", false):
 			daily = LlmService.parse_json_content(llm_result.get("content", ""))
@@ -69,6 +70,7 @@ func next_day(action_id: String = "") -> Dictionary:
 	# 如果 LLM 失败或未配置，使用本地回退
 	if daily.is_empty():
 		daily = _fallback_daily(profile, day_index, action, past_self_profile)
+	_apply_pending_intent_to_daily(daily, pending_intent)
 
 	daily["dayIndex"] = day_index
 	daily["playerAction"] = action
@@ -92,6 +94,8 @@ func next_day(action_id: String = "") -> Dictionary:
 			past_self_profile,
 			image_memory_refs,
 			_recent_memory_analysis_for_backend(),
+			GameState.pending_intent,
+			GameState.letter_signals,
 			action,
 		)
 		if backend_generation.get("ok", false):
@@ -166,6 +170,8 @@ func next_day(action_id: String = "") -> Dictionary:
 	if image_prompt != "":
 		image_result = await ImageService.generate_image(SettingsManager.get_image_settings(), image_prompt)
 		image_url = str(image_result.get("imageUrl", ""))
+		if bool(image_result.get("usedFallback", false)):
+			push_warning("Image generation fallback used: %s" % str(image_result.get("error", "unknown error")))
 
 	if image_url == "":
 		var normalized_image_settings := ImageService.normalize_image_settings(SettingsManager.get_image_settings())
@@ -173,6 +179,13 @@ func next_day(action_id: String = "") -> Dictionary:
 			"requestedSize": ImageService.resolve_requested_size(normalized_image_settings),
 			"effectiveSize": ImageService.resolve_requested_size(normalized_image_settings),
 			"usedSizeFallback": false,
+			"usedFallback": true,
+			"error": "图像模型没有返回图像地址，已使用横向占位图。",
+			"failureReason": "missing_image_url",
+			"providerStatusCode": 0,
+			"providerErrorMessage": "",
+			"providerErrorCode": "",
+			"providerErrorType": "",
 		}
 		image_url = ImageService._fallback_svg(image_prompt if image_prompt != "" else daily.get("currentPlace", "故乡"))
 
@@ -209,6 +222,13 @@ func next_day(action_id: String = "") -> Dictionary:
 		"effective_image_size": str(image_result.get("effectiveSize", "")),
 		"used_size_fallback": bool(image_result.get("usedSizeFallback", false)),
 		"size_fallback_reason": str(image_result.get("sizeFallbackReason", "")),
+		"used_image_fallback": bool(image_result.get("usedFallback", false)),
+		"image_generation_error": str(image_result.get("error", "")),
+		"image_failure_reason": str(image_result.get("failureReason", "")),
+		"image_provider_status_code": int(image_result.get("providerStatusCode", 0)),
+		"image_provider_error_message": str(image_result.get("providerErrorMessage", "")),
+		"image_provider_error_code": str(image_result.get("providerErrorCode", "")),
+		"image_provider_error_type": str(image_result.get("providerErrorType", "")),
 		"cached_image_width": cached_image_width,
 		"cached_image_height": cached_image_height,
 		"createdAt": Time.get_datetime_string_from_system(),
@@ -219,14 +239,15 @@ func next_day(action_id: String = "") -> Dictionary:
 	# ── 更新 GameState ──
 	GameState.latest_daily = daily
 	GameState.add_postcard(postcard, true)
+	_resolve_pending_intent_if_consumed(daily, pending_intent)
 	GameState._update_preferences(action)
 	GameState._unlock_places_for_day(action)
 	SaveManager.save_game()
 	GameState.day_advanced.emit(day_index)
 	GameState.state_changed.emit()
 
-	request_completed.emit("next_day", {"daily_state": daily, "postcard": postcard})
-	return {"ok": true, "data": {"daily_state": daily, "postcard": postcard}}
+	request_completed.emit("next_day", {"daily_state": daily, "postcard": postcard, "image_result": image_result})
+	return {"ok": true, "data": {"daily_state": daily, "postcard": postcard, "image_result": image_result}}
 
 
 func save_letter(entry: Dictionary) -> Dictionary:
@@ -239,7 +260,315 @@ func save_letter(entry: Dictionary) -> Dictionary:
 		"timestamp": Time.get_datetime_string_from_system(),
 	}
 	GameState.add_letter(letter)
+	var pending := _extract_pending_intent_from_letter(letter)
+	if not pending.is_empty():
+		GameState.set_pending_intent(pending)
+	var letter_signal := _extract_letter_signal_from_letter(letter, pending)
+	if not letter_signal.is_empty():
+		GameState.add_letter_signal(letter_signal)
+		GameState.add_pending_search_queries(_build_pending_search_queries(letter_signal))
+		await _apply_letter_signal_to_world(letter, letter_signal)
 	return {"ok": true, "data": letter}
+
+
+func _extract_pending_intent_from_letter(letter: Dictionary) -> Dictionary:
+	var text := str(letter.get("text", "")).strip_edges()
+	var recommended_place := str(letter.get("recommended_place", "")).strip_edges()
+	var target := _canonical_place_name(recommended_place)
+	var is_new_place := false
+	if target == "":
+		var matched := _match_place_from_text(text)
+		target = str(matched.get("target", "")).strip_edges()
+		is_new_place = bool(matched.get("is_new_place", false))
+	if target == "":
+		return {}
+	return {
+		"type": "visit_place",
+		"target": target,
+		"time_hint": "next_day",
+		"source_letter_id": str(letter.get("id", "")),
+		"status": "pending",
+		"is_new_place": is_new_place,
+	}
+
+
+func _extract_letter_signal_from_letter(letter: Dictionary, pending_intent: Dictionary = {}) -> Dictionary:
+	var text := str(letter.get("text", "")).strip_edges()
+	var target := str(pending_intent.get("target", "")).strip_edges()
+	var is_new_place := bool(pending_intent.get("is_new_place", false))
+	if target == "":
+		var matched := _match_place_from_text(text)
+		target = str(matched.get("target", "")).strip_edges()
+		is_new_place = bool(matched.get("is_new_place", false))
+	if target == "":
+		return {}
+	var keywords := _extract_letter_keywords(text, target)
+	return {
+		"type": "place_signal",
+		"places": [target],
+		"keywords": keywords,
+		"priority": "high",
+		"source_letter_id": str(letter.get("id", "")),
+		"status": "active",
+		"is_new_place": is_new_place,
+	}
+
+
+func _match_place_from_text(text: String) -> Dictionary:
+	if text == "":
+		return {}
+	var canonical_target := _canonical_place_name(text)
+	if canonical_target != "":
+		return {"target": canonical_target, "is_new_place": false}
+	var candidates: PackedStringArray = []
+	for item in GameState.hometown_profile.get("placesForDailyScenes", []):
+		if item is Dictionary:
+			var name := str(item.get("name", "")).strip_edges()
+			if name != "":
+				candidates.append(name)
+	for landmark in GameState.hometown_profile.get("landmarks", []):
+		var landmark_name := str(landmark).strip_edges()
+		if landmark_name != "" and not candidates.has(landmark_name):
+			candidates.append(landmark_name)
+	for name in candidates:
+		if text.find(name) != -1:
+			return {"target": name, "is_new_place": false}
+	var extracted_target := _extract_new_place_candidate(text)
+	if extracted_target != "":
+		return {"target": extracted_target, "is_new_place": true}
+	return {}
+
+
+func _canonical_place_name(text: String) -> String:
+	var normalized := text.strip_edges()
+	if normalized == "":
+		return ""
+	var alias_map := {
+		"东江吊桥": "东江吊桥",
+		"吊桥": "东江吊桥",
+		"东江湖大坝": "东江湖大坝",
+		"大坝": "东江湖大坝",
+		"兴宁完小校门口": "兴宁完小校门口",
+		"兴宁完小": "兴宁完小",
+		"校门": "兴宁完小校门口",
+		"学校门口": "兴宁完小校门口",
+		"兴隆街": "兴隆街",
+		"寒溪小潭": "寒溪小潭",
+		"小潭": "寒溪小潭",
+		"寒溪": "寒溪小潭",
+	}
+	for alias in alias_map.keys():
+		if normalized.find(alias) != -1:
+			return str(alias_map[alias])
+	for item in GameState.hometown_profile.get("placesForDailyScenes", []):
+		if item is Dictionary:
+			var name := str(item.get("name", "")).strip_edges()
+			if name != "" and normalized.find(name) != -1:
+				return name
+	for landmark in GameState.hometown_profile.get("landmarks", []):
+		var landmark_name := str(landmark).strip_edges()
+		if landmark_name != "" and normalized.find(landmark_name) != -1:
+			return landmark_name
+	return ""
+
+
+func _extract_new_place_candidate(text: String) -> String:
+	var normalized := text.strip_edges()
+	if normalized == "":
+		return ""
+	var patterns := [
+		["去", "看看"],
+		["去", "吧"],
+		["去", "走走"],
+		["去", "逛逛"],
+		["想去", "看看"],
+		["想去", "走走"],
+		["想去", "逛逛"],
+		["想去", "吧"],
+		["去", ""],
+		["想去", ""],
+	]
+	for pattern in patterns:
+		var start_token: String = str(pattern[0])
+		var end_token: String = str(pattern[1])
+		var start: int = normalized.find(start_token)
+		if start == -1:
+			continue
+		var from_index: int = start + start_token.length()
+		var candidate: String = _trim_punctuation(normalized.substr(from_index, normalized.length() - from_index))
+		if end_token != "":
+			var end: int = candidate.find(end_token)
+			if end != -1:
+				candidate = candidate.substr(0, end)
+		candidate = _trim_punctuation(candidate)
+		candidate = _normalize_new_place_phrase(candidate)
+		if candidate != "":
+			return candidate
+	return ""
+
+
+func _normalize_new_place_phrase(text: String) -> String:
+	var candidate := _trim_punctuation(text)
+	if candidate == "":
+		return ""
+	var noise_tokens := ["明天", "今天", "那个", "那座", "那条", "一个", "一下", "看看", "走走", "逛逛", "吧", "想", "去"]
+	for token in noise_tokens:
+		candidate = candidate.replace(token, "")
+	candidate = _trim_punctuation(candidate)
+	if candidate == "":
+		return ""
+	var suffix_hints := ["吊桥", "大坝", "校门", "小潭", "老街", "桥", "湖", "巷", "街", "路"]
+	var has_hint := false
+	for hint in suffix_hints:
+		if candidate.find(hint) != -1:
+			has_hint = true
+			break
+	if not has_hint:
+		return ""
+	if candidate.length() > 14:
+		candidate = _trim_punctuation(candidate.substr(0, 14))
+	return candidate
+
+
+func _trim_punctuation(text: String) -> String:
+	var result := text.strip_edges()
+	var punctuations := ["，", "。", "！", "？", "、", ",", ".", "!", "?", "；", ";", "：", ":"]
+	var changed := true
+	while changed and result != "":
+		changed = false
+		for token in punctuations:
+			if result.begins_with(token):
+				result = result.substr(token.length()).strip_edges()
+				changed = true
+			if result.ends_with(token):
+				result = result.left(result.length() - token.length()).strip_edges()
+				changed = true
+	return result
+
+
+func _extract_letter_keywords(text: String, target: String) -> Array:
+	var keywords: Array = []
+	var keyword_map := {
+		"吊桥": ["吊桥", "桥边", "湖风"],
+		"大坝": ["大坝", "护栏", "水面反光"],
+		"校门": ["校门", "放学", "街道"],
+		"兴隆街": ["小店", "招牌", "摊位"],
+		"小潭": ["小潭", "小路", "水凉", "树影"],
+	}
+	for key in keyword_map.keys():
+		if target.find(key) != -1 or text.find(key) != -1:
+			for item in keyword_map[key]:
+				if not keywords.has(item):
+					keywords.append(item)
+	for token in ["桥边", "湖风", "小店", "招牌", "摊位", "校门", "放学", "小潭", "小路", "树影", "水凉", "护栏", "水面反光"]:
+		if text.find(token) != -1 and not keywords.has(token):
+			keywords.append(token)
+	return keywords
+
+
+func _build_pending_search_queries(letter_signal: Dictionary) -> Array:
+	var result: Array = []
+	if letter_signal.is_empty():
+		return result
+	var places: Array = letter_signal.get("places", [])
+	var target := str(places[0]).strip_edges() if not places.is_empty() else ""
+	if target == "":
+		return result
+	var keywords: Array = letter_signal.get("keywords", [])
+	var first_keyword := str(keywords[0]).strip_edges() if not keywords.is_empty() else ""
+	var query_candidates := [
+		"%s 资兴" % target,
+		"资兴 %s" % target,
+		"%s 风景" % target,
+	]
+	if first_keyword != "":
+		query_candidates.append("%s %s" % [target, first_keyword])
+	for query in query_candidates:
+		var clean := str(query).strip_edges()
+		if clean != "" and not result.has(clean):
+			result.append(clean)
+	return result
+
+
+func _apply_letter_signal_to_world(letter: Dictionary, letter_signal: Dictionary) -> void:
+	if letter_signal.is_empty():
+		return
+	var places: Array = letter_signal.get("places", [])
+	if places.is_empty():
+		return
+	var target := str(places[0]).strip_edges()
+	if target == "":
+		return
+	var keywords: Array = letter_signal.get("keywords", [])
+	var signal_memory_seed := {
+		"id": "letter-memory-%d" % int(Time.get_unix_time_from_system()),
+		"text": str(letter.get("text", "")).strip_edges(),
+		"tags": ["letter_signal", "intent", "place_signal"],
+		"keywords": keywords,
+		"location_hint": target,
+		"emotion_hint": str(letter.get("mood", "")).strip_edges(),
+		"timestamp": Time.get_datetime_string_from_system(),
+		"day_recorded": GameState.current_day,
+		"source_kind": "player_letter_signal",
+		"analysis_status": "pending_analysis",
+		"pending_analysis": true,
+		"fingerprint": "letter-signal|%s|%s" % [str(letter.get("id", "")), target],
+	}
+	var signal_memory := MemoryStore.normalize_memory_input(signal_memory_seed, GameState.current_day, GameState.hometown_profile)
+	signal_memory["source_letter_id"] = str(letter.get("id", ""))
+	signal_memory["analysis_status"] = "pending_analysis"
+	signal_memory["pending_analysis"] = true
+	GameState.add_memory(signal_memory, not _has_backend())
+	if _has_backend():
+		var backend_result := await BackendApiService.submit_memory(
+			signal_memory,
+			GameState.hometown_profile,
+			GameState.past_self_profile,
+			GameState.current_day,
+		)
+		if backend_result.get("ok", false):
+			var data: Dictionary = backend_result.get("data", {})
+			var analysis: Dictionary = data.get("analysis", {})
+			var profile: Dictionary = data.get("profile", {})
+			GameState.apply_memory_analysis(
+				str(signal_memory.get("id", "")),
+				analysis,
+				"analysis_complete",
+				profile,
+				false
+			)
+		else:
+			GameState.update_memory_analysis(str(signal_memory.get("id", "")), {}, "analysis_failed")
+
+
+func _apply_pending_intent_to_daily(daily: Dictionary, pending_intent: Dictionary) -> void:
+	if pending_intent.is_empty():
+		return
+	if str(pending_intent.get("status", "")) != "pending":
+		return
+	if str(pending_intent.get("type", "")) != "visit_place":
+		return
+	var target := str(pending_intent.get("target", "")).strip_edges()
+	if target == "":
+		return
+	daily["currentPlace"] = target
+	var summary := str(daily.get("eventSummary", "")).strip_edges()
+	if summary == "" or summary.find(target) == -1:
+		daily["eventSummary"] = "我真的去了%s看了看。" % target
+
+
+func _resolve_pending_intent_if_consumed(daily: Dictionary, pending_intent: Dictionary) -> void:
+	if pending_intent.is_empty():
+		return
+	if str(pending_intent.get("status", "")) != "pending":
+		return
+	if str(pending_intent.get("type", "")) != "visit_place":
+		return
+	var target := str(pending_intent.get("target", "")).strip_edges()
+	if target == "":
+		return
+	if str(daily.get("currentPlace", "")) == target:
+		GameState.clear_pending_intent()
 
 
 func save_memory(entry: Dictionary) -> Dictionary:

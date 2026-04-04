@@ -81,6 +81,7 @@ static func evidence_context(current_place: String, current_day: int, hometown_i
 static func generation_context(current_place: String, current_day: int, hometown_input: Dictionary,
 		hometown_profile: Dictionary, daily_state: Dictionary, player_letters: Array,
 		past_self_profile: Dictionary, image_memory_refs: Array, recent_memory_analysis: Array,
+		pending_intent: Dictionary = {}, letter_signals: Array = [],
 		action: Dictionary = {}) -> Dictionary:
 	# 生成链主入口：正常情况下，ApiClient.next_day() 应优先使用这里返回的
 	# world model + profile model + fusion 结果，而不是本地 retrieval。
@@ -95,6 +96,8 @@ static func generation_context(current_place: String, current_day: int, hometown
 		"past_self_profile": past_self_profile,
 		"image_memory_refs": image_memory_refs,
 		"recent_memory_analysis": recent_memory_analysis,
+		"pending_intent": pending_intent,
+		"letter_signals": letter_signals,
 		"action": action,
 	})
 
