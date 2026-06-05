@@ -48,7 +48,13 @@ class ProfileUpdaterService:
             if mature_weight >= 0.18:
                 profile["mature_memory_count"] += 1
 
-            normalized_places = self._normalized_places(analysis.get("place_candidates", []), hometown_profile)
+            normalized_places = self._normalized_places(
+                self._merge_place_inputs(
+                    analysis.get("place_candidates", []),
+                    item.get("location_hint", ""),
+                ),
+                hometown_profile,
+            )
             self._accumulate(place_scores, normalized_places, mature_weight)
             self._accumulate(sensory_scores, self._as_list(analysis.get("sensory", [])), mature_weight * soft_bias)
             self._accumulate(emotion_scores, self._as_list(analysis.get("emotion", [])), mature_weight * soft_bias)
@@ -267,6 +273,13 @@ class ProfileUpdaterService:
             result.append(normalized)
         return result
 
+    def _merge_place_inputs(self, candidates: Any, location_hint: Any) -> list[str]:
+        merged = self._as_list(candidates)
+        hint = str(location_hint).strip()
+        if hint and hint not in merged:
+            merged.insert(0, hint)
+        return merged
+
     def _normalize_place_name(self, place: str, hometown_profile: dict[str, Any]) -> str:
         text = str(place).strip()
         if not text:
@@ -281,6 +294,8 @@ class ProfileUpdaterService:
             return county or hometown_name or city or "资兴市"
         if "liyujiang" in lower:
             return "鲤鱼江大桥"
+        if lower in {"shoufo temple", "shoufo temple资兴市"}:
+            return "寿佛寺"
         aliases = {
             "东江大坝": "大坝",
             "东江湖大坝": "大坝",

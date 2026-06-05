@@ -43,6 +43,7 @@ class SceneLibraryService:
         hometown_profile: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         library = self.store_tool.load_scene_library(user_id)
+        library = self._repair_library_aliases(library)
         candidate = self._build_scene_candidate(memory, analysis, evidence_cache, profile, current_day, hometown_profile or {})
         if not candidate:
             return library
@@ -96,6 +97,7 @@ class SceneLibraryService:
                 scenes.append(candidate)
         scenes.sort(key=lambda item: (float(item.get("maturity", 0.0)), int(item.get("support_count", 0))), reverse=True)
         library["scenes"] = scenes[:24]
+        library = self._repair_library_aliases(library)
         library["updated_at"] = datetime.now(timezone.utc).isoformat()
         self.store_tool.save_scene_library(user_id, library)
         return library
@@ -156,6 +158,120 @@ class SceneLibraryService:
         scene["_cooldown_penalty"] = selected["cooldown_penalty"]
         scene["_intent_bias"] = selected["intent_bias"]
         return scene
+
+    def enrich_scene_visuals(
+        self,
+        user_id: str,
+        library: dict[str, Any],
+        target: str,
+        visual_elements: list[str],
+    ) -> dict[str, Any]:
+        library = self._repair_library_aliases(library)
+        if not target or not visual_elements:
+            return library
+        scenes = list(library.get("scenes", []))
+        target_token = self._place_token(target)
+        changed = False
+        for index, scene in enumerate(scenes):
+            if not isinstance(scene, dict):
+                continue
+            places = [
+                str(scene.get("scene_anchor", "")).strip(),
+                str(scene.get("primary_place", "")).strip(),
+                *[str(x).strip() for x in scene.get("secondary_places", [])],
+            ]
+            if not any(place and (place == target or self._place_token(place) == target_token or target in place or place in target) for place in places):
+                continue
+            existing = [str(x).strip() for x in scene.get("visual_elements", []) if str(x).strip()]
+            filtered_visuals = self._filter_visual_elements_for_anchor(
+                visual_elements,
+                str(scene.get("scene_anchor", "")).strip(),
+                str(scene.get("scene_type", "")).strip(),
+                "",
+            )
+            for item in filtered_visuals:
+                clean = str(item).strip()
+                if clean and clean not in existing:
+                    existing.append(clean)
+            scene["visual_elements"] = existing[:10]
+            if len(scene["visual_elements"]) >= 5:
+                try:
+                    maturity = float(scene.get("maturity", 0.0))
+                    scene["maturity"] = min(1.0, maturity + 0.08)
+                except Exception:
+                    scene["maturity"] = 0.2
+            self._sync_scene_node(
+                user_id,
+                str(scene.get("scene_anchor", "")).strip(),
+                str(scene.get("scene_type", "")).strip(),
+                str(scene.get("summary", "")).strip(),
+                [str(x).strip() for x in scene.get("visual_elements", []) if str(x).strip()],
+                [str(scene.get("primary_place", "")).strip()] + [str(x).strip() for x in scene.get("secondary_places", []) if str(x).strip()],
+                float(scene.get("maturity", 0.0) or 0.0),
+            )
+            scenes[index] = scene
+            changed = True
+        if changed:
+            library["scenes"] = scenes
+            library["updated_at"] = datetime.now(timezone.utc).isoformat()
+        return library
+
+    def _sync_scene_node(
+        self,
+        user_id: str,
+        scene_anchor: str,
+        scene_type: str,
+        summary: str,
+        visual_elements: list[str],
+        related_places: list[str],
+        maturity: float,
+    ) -> None:
+        if not scene_anchor:
+            return
+        world = self.store_tool.load_world_model(user_id)
+        scene_nodes = world.get("scene_nodes", [])
+        existing_index = -1
+        for index, node in enumerate(scene_nodes):
+            if not isinstance(node, dict):
+                continue
+            if str(node.get("scene_anchor", "")).strip() == scene_anchor:
+                existing_index = index
+                break
+        now = datetime.now(timezone.utc).isoformat()
+        if existing_index < 0:
+            if len(scene_nodes) >= 80:
+                return
+            scene_nodes.append({
+                "scene_anchor": scene_anchor,
+                "scene_type": scene_type,
+                "summary": summary,
+                "maturity": maturity,
+                "related_places": list(dict.fromkeys([place for place in related_places if place])),
+                "visual_elements": visual_elements[:10],
+                "last_updated": now,
+            })
+        else:
+            node = dict(scene_nodes[existing_index])
+            existing_visuals = [str(x).strip() for x in node.get("visual_elements", []) if str(x).strip()]
+            for item in visual_elements:
+                if item and item not in existing_visuals:
+                    existing_visuals.append(item)
+            node["visual_elements"] = existing_visuals[:10]
+            node["maturity"] = max(float(node.get("maturity", 0.0) or 0.0), maturity)
+            existing_places = [str(x).strip() for x in node.get("related_places", []) if str(x).strip()]
+            for place in related_places:
+                if place and place not in existing_places:
+                    existing_places.append(place)
+            node["related_places"] = existing_places[:8]
+            node["last_updated"] = now
+            scene_nodes[existing_index] = node
+        world["scene_nodes"] = scene_nodes[:80]
+        meta = world.get("meta", {})
+        if not isinstance(meta, dict):
+            meta = {}
+        meta["version"] = "phase_b_v1"
+        world["meta"] = meta
+        self.store_tool.save_world_model(user_id, world)
 
     def _intent_target(self, pending_intent: dict[str, Any], letter_signals: list[dict[str, Any]]) -> str:
         if isinstance(pending_intent, dict) and str(pending_intent.get("status", "")).strip() == "pending":
@@ -243,7 +359,7 @@ class SceneLibraryService:
             "source_memories": [],
             "source_evidence": [],
             "support_count": 1,
-            "maturity": 0.34,
+            "maturity": 0.1,
             "last_visited_day": 0,
             "is_generated": True,
         }
@@ -262,7 +378,7 @@ class SceneLibraryService:
             return "street_food"
         if "湖" in text or "水" in text:
             return "lakeside"
-        return "residential_alley"
+        return "generic"
 
     def _anchor_visual(self, target: str, scene_type: str) -> str:
         if scene_type == "bridge_roadside":
@@ -283,7 +399,7 @@ class SceneLibraryService:
         if scene_type == "bridge_roadside":
             if "吊桥" in target:
                 return ["吊桥", "桥索", "水面", "风"]
-            return ["桥", "护栏", "路边", "风"]
+            return ["桥", "路边", "风"]
         if scene_type == "lakeside_dam":
             return ["大坝", "护栏", "水面", "风"]
         if scene_type == "school_gate":
@@ -293,8 +409,10 @@ class SceneLibraryService:
         if scene_type == "street_food":
             return ["小店", "招牌", "街道", "摊位"]
         if scene_type == "lakeside":
-            return ["湖边", "水面", "护栏", "风"]
-        return [self._anchor_visual(target, scene_type)]
+            return ["湖边", "水面", "风"]
+        if scene_type == "generic":
+            return ["路边", "风", self._anchor_visual(target, scene_type)]
+        return [self._anchor_visual(target, scene_type), "路边", "风"]
 
     def _fallback_sensory_for_target(self, target: str, scene_type: str) -> list[str]:
         if scene_type in {"bridge_roadside", "lakeside_dam", "lakeside"}:
@@ -310,6 +428,8 @@ class SceneLibraryService:
     def _fallback_summary(self, target: str, scene_type: str, visuals: list[str], sensory: list[str]) -> str:
         if scene_type == "bridge_roadside" and "吊桥" in target:
             return "在吊桥边的一个生活片段里，吊桥、桥索、水面和风构成主要画面。"
+        if scene_type == "generic":
+            return "在这个新地点的一个生活片段里，路边、风和周围局部空间构成主要画面。"
         return self._build_summary(scene_type, target, [], visuals, sensory)
 
     def _build_scene_candidate(
@@ -440,6 +560,8 @@ class SceneLibraryService:
 
     def _detect_scene_type(self, clues: list[str], analysis: dict[str, Any], memory: dict[str, Any]) -> str:
         joined = " ".join(clues + [str(memory.get("text", ""))])
+        if "公园" in joined and any(token in joined for token in ["湖", "水", "划船", "船"]):
+            return "lakeside"
         if ("校门" in joined or "学校" in joined or "小学" in joined) and ("放学" in joined or "小学生" in joined):
             return "street_after_school"
         if "烈士塔" in joined or "塔" in joined or "台阶" in joined:
@@ -608,6 +730,8 @@ class SceneLibraryService:
             "xingning": "兴宁",
             "hanxi": "寒溪",
             "small pond": "小潭",
+            "shoufo temple": "寿佛寺",
+            "shoufo temple资兴市": "寿佛寺",
             "martyrs' tower": "烈士塔",
             "martyrs tower": "烈士塔",
             "xingning martyrs' tower": "兴宁烈士塔",
@@ -624,6 +748,47 @@ class SceneLibraryService:
         if "martyrs" in lower and "tower" in lower:
             return "兴宁烈士塔"
         return text
+
+    def _replace_known_place_aliases(self, text: str) -> str:
+        value = str(text).strip()
+        if not value:
+            return ""
+        replacements = {
+            "Shoufo Temple": "寿佛寺",
+            "shoufo temple": "寿佛寺",
+        }
+        for source, target in replacements.items():
+            value = value.replace(source, target)
+        return value
+
+    def _repair_library_aliases(self, library: dict[str, Any]) -> dict[str, Any]:
+        scenes = [dict(scene) for scene in library.get("scenes", []) if isinstance(scene, dict)]
+        if not scenes:
+            return library
+        repaired: list[dict[str, Any]] = []
+        for scene in scenes:
+            scene["scene_anchor"] = self._normalize_place(str(scene.get("scene_anchor", "")).strip(), {}) or str(scene.get("scene_anchor", "")).strip()
+            scene["primary_place"] = self._normalize_place(str(scene.get("primary_place", "")).strip(), {}) or str(scene.get("primary_place", "")).strip()
+            scene["secondary_places"] = self._normalize_places(scene.get("secondary_places", []), {})
+            scene["name"] = self._replace_known_place_aliases(str(scene.get("name", "")).strip())
+            scene["summary"] = self._replace_known_place_aliases(str(scene.get("summary", "")).strip())
+            scene["scene_signature"] = self._build_scene_signature(
+                str(scene.get("scene_anchor", "")).strip() or str(scene.get("primary_place", "")).strip(),
+                str(scene.get("scene_type", "")).strip(),
+                [str(x).strip() for x in scene.get("visual_elements", []) if str(x).strip()],
+            )
+            scene["id"] = self._build_scene_id(
+                str(scene.get("scene_anchor", "")).strip() or str(scene.get("primary_place", "")).strip(),
+                str(scene.get("scene_type", "")).strip(),
+                [str(x).strip() for x in scene.get("visual_elements", []) if str(x).strip()],
+            )
+            merged_index = self._find_scene_index(repaired, scene)
+            if merged_index >= 0:
+                repaired[merged_index] = self._merge_scene(repaired[merged_index], scene)
+            else:
+                repaired.append(scene)
+        library["scenes"] = repaired[:24]
+        return library
 
     def _normalize_terms(self, values: Any, extra: list[str] | None = None, limit: int = 8, term_kind: str = "visual") -> list[str]:
         result: list[str] = []
@@ -879,6 +1044,9 @@ class SceneLibraryService:
         memory_text: str,
     ) -> list[str]:
         anchor_text = "%s %s" % (scene_anchor, memory_text)
+        boundary = self._scene_boundary_rules(scene_anchor, scene_type)
+        allowed = set(boundary.get("allowed_visuals", []))
+        blocked = set(boundary.get("blocked_visuals", []))
         blocked_by_type = {
             "lakeside_dam": {"豆腐", "辣椒", "资兴方言", "吊桥", "校门", "小潭"},
             "bridge_roadside": {"豆腐", "辣椒", "资兴方言", "校门", "小潭"},
@@ -892,6 +1060,10 @@ class SceneLibraryService:
             text = str(value).strip()
             if not text:
                 continue
+            if text in blocked:
+                continue
+            if allowed and text not in allowed:
+                continue
             if text in blocked_by_type.get(scene_type, set()):
                 continue
             if scene_type in {"lakeside", "lakeside_dam", "bridge_roadside"} and text in {"校门", "围墙", "小潭"}:
@@ -904,6 +1076,60 @@ class SceneLibraryService:
                 result.append(text)
         return result[:10]
 
+    def _scene_boundary_rules(self, scene_anchor: str, scene_type: str) -> dict[str, list[str]]:
+        anchor = str(scene_anchor).strip()
+        if "东江湖大坝" in anchor:
+            return {
+                "allowed_visuals": ["大坝", "护栏", "水面", "水面反光", "堤岸道路", "摩托车", "湖边", "路边", "阳光", "风大"],
+                "blocked_visuals": ["吊桥", "桥索", "校门", "放学孩子", "小潭", "兴隆街小店", "小店", "零食摊", "招牌"],
+            }
+        if "东江吊桥" in anchor:
+            return {
+                "allowed_visuals": ["吊桥", "桥索", "桥边栏杆", "护栏", "水面", "风", "风大", "吊桥步道", "路边", "桥", "桥头"],
+                "blocked_visuals": ["大坝", "校门", "小潭", "放学孩子", "兴隆街小店", "小店", "零食摊", "招牌"],
+            }
+        if "兴宁完小校门口" in anchor:
+            return {
+                "allowed_visuals": ["校门", "小店", "招牌", "放学孩子", "街道", "小卖部", "门口等待的家长", "围墙", "零食摊"],
+                "blocked_visuals": ["湖水", "水面反光", "大坝", "吊桥", "桥索", "小潭", "护栏", "堤岸", "水面", "湖边"],
+            }
+        if "兴隆街小店段" in anchor:
+            return {
+                "allowed_visuals": ["小店", "零食摊", "招牌", "街道", "行人", "孩子", "路边摊", "摊位", "放学孩子"],
+                "blocked_visuals": ["大坝", "吊桥", "桥索", "湖水", "小潭", "护栏", "堤岸", "水面", "校门"],
+            }
+        if "寒溪小潭" in anchor:
+            return {
+                "allowed_visuals": ["小潭", "树影", "小路", "水边石头", "草边", "玩水的人", "水边", "坡道"],
+                "blocked_visuals": ["大坝", "吊桥", "校门", "小店街", "护栏大堤", "湖面远景", "护栏", "堤岸", "校门", "小店", "招牌"],
+            }
+        if scene_type == "lakeside_dam":
+            return {
+                "allowed_visuals": ["大坝", "护栏", "水面", "水面反光", "堤岸道路", "摩托车", "湖边", "路边"],
+                "blocked_visuals": ["吊桥", "桥索", "校门", "放学孩子", "小潭"],
+            }
+        if scene_type == "bridge_roadside":
+            return {
+                "allowed_visuals": ["吊桥", "桥索", "桥边栏杆", "护栏", "水面", "风", "吊桥步道", "桥", "路边"],
+                "blocked_visuals": ["大坝", "校门", "小潭", "放学孩子", "小店", "招牌"],
+            }
+        if scene_type == "school_gate":
+            return {
+                "allowed_visuals": ["校门", "小店", "招牌", "放学孩子", "街道", "小卖部", "围墙"],
+                "blocked_visuals": ["湖水", "水面反光", "大坝", "吊桥", "桥索", "小潭", "护栏", "堤岸", "水面"],
+            }
+        if scene_type == "street_food":
+            return {
+                "allowed_visuals": ["小店", "零食摊", "招牌", "街道", "行人", "孩子", "路边摊", "摊位"],
+                "blocked_visuals": ["大坝", "吊桥", "桥索", "湖水", "小潭", "护栏", "堤岸", "水面"],
+            }
+        if scene_type == "path_to_pond":
+            return {
+                "allowed_visuals": ["小潭", "树影", "小路", "水边石头", "草边", "玩水的人", "水边"],
+                "blocked_visuals": ["大坝", "吊桥", "校门", "小店街", "护栏大堤", "湖面远景", "护栏", "堤岸", "校门", "小店"],
+            }
+        return {"allowed_visuals": [], "blocked_visuals": []}
+
     def _is_scene_candidate_viable(self, memory: dict[str, Any], scene_type: str, visual_elements: list[str]) -> bool:
         text = str(memory.get("text", ""))
         joined = "%s %s" % (text, " ".join(visual_elements))
@@ -914,7 +1140,7 @@ class SceneLibraryService:
         if scene_type == "school_gate":
             return any(token in joined for token in ["校门", "门口", "小学", "学校", "街"])
         if scene_type == "lakeside":
-            return any(token in joined for token in ["湖", "水", "湖边", "护栏"])
+            return any(token in joined for token in ["湖", "水", "湖边", "护栏", "划船", "船", "公园"])
         if scene_type == "lakeside_dam":
             return any(token in joined for token in ["大坝", "坝", "湖", "水面"])
         if scene_type == "bridge_roadside":

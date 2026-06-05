@@ -74,7 +74,150 @@ class GenerationContextRequest(BaseModel):
     recent_memory_analysis: list[dict[str, Any]] = Field(default_factory=list)
     pending_intent: dict[str, Any] = Field(default_factory=dict)
     letter_signals: list[dict[str, Any]] = Field(default_factory=list)
+    world_events: list[dict[str, Any]] = Field(default_factory=list)
     action: dict[str, Any] = Field(default_factory=dict)
+
+
+def _save_world_event(user_id: str, event: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(event, dict):
+        return {}
+    event_id = str(event.get("id", "")).strip()
+    event_type = str(event.get("type", "")).strip()
+    if not event_id or not event_type:
+        return {}
+    world_events = store_tool.load_world_events(user_id)
+    for existing in world_events:
+        if isinstance(existing, dict) and str(existing.get("id", "")).strip() == event_id:
+            return existing
+    normalized = {
+        "id": event_id,
+        "type": event_type,
+        "payload": event.get("payload", {}) if isinstance(event.get("payload", {}), dict) else {},
+        "priority": str(event.get("priority", "normal")).strip() or "normal",
+        "status": str(event.get("status", "pending")).strip() or "pending",
+    }
+    world_events.append(normalized)
+    store_tool.save_world_events(user_id, world_events[-80:])
+    return normalized
+
+
+def _task_exists(tasks: list[dict[str, Any]], event_id: str) -> bool:
+    for item in tasks:
+        if not isinstance(item, dict):
+            continue
+        if str(item.get("source_event_id", "")).strip() == event_id:
+            return True
+    return False
+
+
+def _is_worth_exploring(target: str) -> bool:
+    t = str(target).strip()
+    if not t:
+        return False
+    if len(t) <= 2:
+        return False
+    if t in {"那里", "那边", "那个地方", "这里", "这边"}:
+        return False
+    keywords = ["桥", "湖", "街", "路", "巷", "坝", "校", "潭", "寺", "码头", "亭", "门", "公园", "山"]
+    if not any(keyword in t for keyword in keywords):
+        return False
+    return True
+
+
+def _is_broad_target(target: str) -> bool:
+    t = str(target).strip().lower()
+    if not t:
+        return True
+    broad_values = {
+        "资兴市",
+        "资兴",
+        "郴州市",
+        "湖南省",
+        "zixing city",
+        "zixing",
+        "chenzhou",
+        "hunan",
+    }
+    return t in broad_values
+
+
+def _select_exploration_target(payload: dict[str, Any]) -> str:
+    target = str(payload.get("target", "")).strip()
+    location_hint = str(payload.get("location_hint", "")).strip()
+    if location_hint and (_is_broad_target(target) or not _is_worth_exploring(target)):
+        return location_hint
+    return target or location_hint
+
+
+def _append_task_if_possible(user_id: str, event: dict[str, Any], task_type: str, target: str) -> None:
+    if not target:
+        return
+    if not _is_worth_exploring(target):
+        return
+    exploration_state = store_tool.load_exploration_state(user_id)
+    tasks = [
+        item for item in exploration_state.get("active_tasks", [])
+        if isinstance(item, dict) and str(item.get("status", "")).strip() != "completed"
+    ]
+    event_id = str(event.get("id", "")).strip()
+    if _task_exists(tasks, event_id):
+        return
+    if len(tasks) >= 3:
+        return
+    tasks.append({
+        "id": "task-%s" % event_id,
+        "type": task_type,
+        "target": target,
+        "source_event_id": event_id,
+        "status": "pending",
+        "attempt_count": 0,
+    })
+    exploration_state["active_tasks"] = tasks[:3]
+    store_tool.save_exploration_state(user_id, exploration_state)
+    world_events = store_tool.load_world_events(user_id)
+    for index, existing in enumerate(world_events):
+        if not isinstance(existing, dict):
+            continue
+        if str(existing.get("id", "")).strip() != event_id:
+            continue
+        existing["status"] = "task_created"
+        world_events[index] = existing
+        break
+    store_tool.save_world_events(user_id, world_events[-80:])
+
+
+def _add_unknown_candidate(user_id: str, target: str, event_id: str) -> None:
+    if not target:
+        return
+    exploration_state = store_tool.load_exploration_state(user_id)
+    candidates = exploration_state.get("unknown_place_candidates", [])
+    for candidate in candidates:
+        if not isinstance(candidate, dict):
+            continue
+        if str(candidate.get("name", "")).strip() == target:
+            return
+    candidates.append({
+        "name": target,
+        "source_event_id": event_id,
+        "status": "pending",
+    })
+    exploration_state["unknown_place_candidates"] = candidates[:20]
+    store_tool.save_exploration_state(user_id, exploration_state)
+
+
+def _register_world_event(user_id: str, event: dict[str, Any]) -> None:
+    saved = _save_world_event(user_id, event)
+    if not saved:
+        return
+    event_type = str(saved.get("type", "")).strip()
+    payload = saved.get("payload", {}) if isinstance(saved.get("payload", {}), dict) else {}
+    if event_type == "unknown_place_event":
+        target = str(payload.get("target", "")).strip()
+        _add_unknown_candidate(user_id, target, str(saved.get("id", "")))
+        _append_task_if_possible(user_id, saved, "verify_place", target)
+    elif event_type == "memory_event":
+        target = _select_exploration_target(payload)
+        _append_task_if_possible(user_id, saved, "enrich_scene", target)
 
 
 @app.get("/health")
@@ -147,6 +290,24 @@ async def api_memory_submit(body: MemorySubmitRequest, background_tasks: Backgro
         body.current_day,
         body.hometown_profile,
     )
+    memory_target = ""
+    for place in analysis.get("place_candidates", []):
+        memory_target = str(place).strip()
+        if memory_target:
+            break
+    _register_world_event(body.user_id, {
+        "id": "event-memory-%s" % str(body.memory.get("id", "")),
+        "type": "memory_event",
+        "payload": {
+            "memory_id": body.memory.get("id", ""),
+            "text": body.memory.get("text", ""),
+            "target": memory_target,
+            "location_hint": body.memory.get("location_hint", ""),
+        },
+        "priority": "normal",
+        "status": "pending",
+    })
+    await hometown_agent.process_exploration_tasks(body.user_id)
     background_tasks.add_task(
         hometown_agent.notify_memory,
         body.user_id,
@@ -214,6 +375,9 @@ async def api_generation_context(body: GenerationContextRequest, background_task
         body.image_memory_refs,
         body.recent_memory_analysis,
     )
+    for event in body.world_events:
+        _register_world_event(body.user_id, event if isinstance(event, dict) else {})
+    await hometown_agent.process_exploration_tasks(body.user_id)
 
     fusion_cache = await retrieval_service.build_fusion_context(
         body.user_id,
@@ -279,6 +443,7 @@ async def api_generation_context(body: GenerationContextRequest, background_task
         "letter_count": len(body.player_letters),
         "pending_intent_target": body.pending_intent.get("target", "") if body.pending_intent else "",
         "letter_signal_count": len(body.letter_signals),
+        "world_event_count": len(body.world_events),
         "selected_scene_id": selected_scene.get("id", "") if selected_scene else "",
         "selected_scene_name": selected_scene.get("name", "") if selected_scene else "",
         "selected_scene_type": selected_scene.get("scene_type", "") if selected_scene else "",

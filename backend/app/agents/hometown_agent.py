@@ -8,6 +8,7 @@ from ..tools.extract_tool import ExtractTool
 from ..tools.image_analyze_tool import ImageAnalyzeTool
 from ..tools.search_tool import SearchTool
 from ..tools.store_tool import StoreTool
+from ..services.scene_library_service import SceneLibraryService
 
 
 class HometownAgent:
@@ -22,6 +23,7 @@ class HometownAgent:
         self.search_tool = search_tool
         self.extract_tool = extract_tool
         self.image_analyze_tool = image_analyze_tool
+        self.scene_library_service = SceneLibraryService(store_tool)
         self._wake = asyncio.Event()
         self._users: set[str] = set()
         self._running = False
@@ -113,6 +115,85 @@ class HometownAgent:
             "place_name": place_name,
             "result_count": len(results),
         })
+
+    async def process_exploration_tasks(self, user_id: str) -> dict[str, Any]:
+        exploration_state = self.store_tool.load_exploration_state(user_id)
+        tasks = exploration_state.get("active_tasks", [])
+        task_index = -1
+        task: dict[str, Any] = {}
+        for index, item in enumerate(tasks):
+            if not isinstance(item, dict):
+                continue
+            if str(item.get("status", "")).strip() == "pending":
+                task_index = index
+                task = dict(item)
+                break
+        if task_index < 0 or not task:
+            return {}
+
+        task["attempt_count"] = int(task.get("attempt_count", 0)) + 1
+        task["status"] = "running"
+        tasks[task_index] = task
+        exploration_state["active_tasks"] = tasks
+        self.store_tool.save_exploration_state(user_id, exploration_state)
+
+        queries = self._build_exploration_queries(task)
+        results: list[dict[str, Any]] = []
+        if queries:
+            results = await self.search_tool.run_plan(user_id, {
+                "trigger": "exploration_task",
+                "place_name": str(task.get("target", "")).strip() or "未知地点",
+                "queries": queries,
+            })
+        quality = self._score_results(results)
+        status = "empty"
+        if quality >= 0.4:
+            status = "success"
+        elif quality > 0.0:
+            status = "weak"
+
+        recent_results = exploration_state.get("recent_results", [])
+        recent_results.insert(0, {
+            "task_id": str(task.get("id", "")),
+            "target": str(task.get("target", "")),
+            "type": str(task.get("type", "")),
+            "status": status,
+            "source": "web",
+            "confidence": 0.6,
+            "quality": round(quality, 4),
+            "result_count": len(results),
+            "queries": [str(item.get("query", "")).strip() for item in queries],
+            "result": self._summarize_exploration_results(results),
+        })
+        exploration_state["recent_results"] = recent_results[:20]
+
+        if results:
+            world = self.store_tool.load_world_state(user_id)
+            profile = dict(world.get("past_self_profile", {}) or {})
+            self._boost_recent_place_signal(profile, str(task.get("target", "")).strip(), 0.12)
+            world["past_self_profile"] = profile
+            self.store_tool.write_world_state(user_id, world)
+            self._write_place_node_from_task(user_id, task)
+            library = self.store_tool.load_scene_library(user_id)
+            visuals = self._visual_elements_from_results(results)
+            if visuals:
+                library = self.scene_library_service.enrich_scene_visuals(user_id, library, str(task.get("target", "")).strip(), visuals)
+                self.store_tool.save_scene_library(user_id, library)
+
+        should_complete = bool(results) or int(task.get("attempt_count", 0)) >= 2
+        task["status"] = "completed" if should_complete else "pending"
+        tasks[task_index] = task
+        exploration_state["active_tasks"] = [
+            item for item in tasks
+            if not (isinstance(item, dict) and str(item.get("status", "")).strip() == "completed")
+        ][:3]
+        self.store_tool.save_exploration_state(user_id, exploration_state)
+        self.store_tool.append_agent_log(user_id, {
+            "event": "exploration_task_complete",
+            "task": task,
+            "result_count": len(results),
+        })
+        return {"task": task, "result_count": len(results)}
 
     def _plan_round(self, user_id: str, world: dict[str, Any], agent_state: dict[str, Any]) -> dict[str, Any]:
         base_profile = world.get("base_profile", {})
@@ -413,3 +494,184 @@ class HometownAgent:
             if token.endswith(suffix):
                 token = token[: -len(suffix)]
         return token
+
+    def _build_exploration_queries(self, task: dict[str, Any]) -> list[dict[str, Any]]:
+        target = str(task.get("target", "")).strip()
+        task_type = str(task.get("type", "")).strip()
+        if not target or task_type not in {"verify_place", "enrich_scene"}:
+            return []
+        if task_type == "verify_place":
+            texts = [f"{target} 资兴", f"资兴 {target}", f"{target} 地点"]
+        else:
+            texts = [f"{target} 场景 细节", f"{target} 附近 有什么"]
+        return [{
+            "query": text,
+            "source_hint": "broad_web",
+            "scope": "exploration",
+            "place_name": target,
+            "geo_guard_terms": [target],
+        } for text in texts]
+
+    def _summarize_exploration_results(self, results: list[dict[str, Any]]) -> str:
+        snippets: list[str] = []
+        for item in results[:3]:
+            if not isinstance(item, dict):
+                continue
+            text = str(item.get("snippet", "") or item.get("summary", "") or item.get("title", "")).strip()
+            if text:
+                snippets.append(text[:80])
+        return " / ".join(snippets)
+
+    def _score_results(self, results: list[dict[str, Any]]) -> float:
+        if not results:
+            return 0.0
+        score = 0.0
+        for item in results:
+            if not isinstance(item, dict):
+                continue
+            text = str(item.get("content", "") or item.get("snippet", "") or item.get("summary", "") or "")
+            if len(text) > 30:
+                score += 0.3
+            if any(token in text for token in ["桥", "湖", "街", "风", "水"]):
+                score += 0.3
+        return min(score, 1.0)
+
+    def _boost_recent_place_signal(self, profile: dict[str, Any], place_name: str, boost: float) -> None:
+        if not place_name:
+            return
+        items = list(profile.get("recent_place_signals", []) or [])
+        place_token = self._place_token(place_name)
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("name", "")).strip()
+            if not name:
+                continue
+            if name == place_name or self._place_token(name) == place_token:
+                item["score"] = round(float(item.get("score", 0.0)) + boost, 4)
+                item["support_count"] = int(item.get("support_count", 0)) + 1
+                profile["recent_place_signals"] = items[:8]
+                return
+        items.insert(0, {
+            "name": place_name,
+            "score": round(boost, 4),
+            "first_seen_day": 0,
+            "last_seen_day": 0,
+            "support_count": 1,
+        })
+        profile["recent_place_signals"] = items[:8]
+
+    def _visual_elements_from_results(self, results: list[dict[str, Any]]) -> list[str]:
+        visual_map = {
+            "护栏": "护栏",
+            "桥": "桥",
+            "吊桥": "吊桥",
+            "桥索": "桥索",
+            "水面": "水面",
+            "湖面": "水面",
+            "风": "风",
+            "大坝": "大坝",
+            "校门": "校门",
+            "小店": "小店",
+            "招牌": "招牌",
+            "摊位": "摊位",
+            "街道": "街道",
+            "小潭": "小潭",
+            "小路": "小路",
+            "树影": "树影",
+        }
+        found: list[str] = []
+        for item in results[:6]:
+            if not isinstance(item, dict):
+                continue
+            haystack = " ".join([
+                str(item.get("title", "")),
+                str(item.get("snippet", "")),
+                str(item.get("summary", "")),
+            ])
+            for token, label in visual_map.items():
+                if token in haystack and label not in found:
+                    found.append(label)
+        return found[:6]
+
+    def _write_place_node_from_task(self, user_id: str, task: dict[str, Any]) -> None:
+        target = str(task.get("target", "")).strip()
+        if not target:
+            return
+        world = self.store_tool.load_world_model(user_id)
+        place_nodes = world.get("place_nodes", [])
+        existing_index = -1
+        for index, node in enumerate(place_nodes):
+            if not isinstance(node, dict):
+                continue
+            if str(node.get("name", "")).strip() == target:
+                existing_index = index
+                break
+        source_event_id = str(task.get("source_event_id", "")).strip()
+        event_ref = self._world_event_ref(user_id, source_event_id)
+        priority_boost = 0.2 if str(event_ref.get("type", "")).strip() == "unknown_place_event" else 0.0
+        now = datetime.now(timezone.utc).isoformat()
+        if existing_index < 0:
+            if len(place_nodes) >= 50:
+                return
+            place_nodes.append({
+                "name": target,
+                "aliases": self._initial_aliases_for_place(target),
+                "status": "candidate",
+                "confidence": 0.4 if str(task.get("type", "")).strip() == "verify_place" else 0.05,
+                "player_priority": min(1.0, 0.8 + priority_boost if priority_boost > 0.0 else 0.2),
+                "source_refs": [ref for ref in [source_event_id, str(event_ref.get("payload", {}).get("letter_id", "")).strip()] if ref],
+                "last_updated": now,
+            })
+        else:
+            node = dict(place_nodes[existing_index])
+            base_confidence = float(node.get("confidence", 0.0) or 0.0)
+            if str(task.get("type", "")).strip() == "verify_place":
+                node["confidence"] = min(1.0, base_confidence + 0.1)
+            else:
+                node["confidence"] = min(1.0, base_confidence + 0.05)
+            node["player_priority"] = min(1.0, float(node.get("player_priority", 0.0) or 0.0) + priority_boost)
+            refs = [str(x).strip() for x in node.get("source_refs", []) if str(x).strip()]
+            for ref in [source_event_id, str(event_ref.get("payload", {}).get("letter_id", "")).strip()]:
+                if ref and ref not in refs:
+                    refs.append(ref)
+            node["source_refs"] = refs[:12]
+            aliases = [str(x).strip() for x in node.get("aliases", []) if str(x).strip()]
+            for alias in self._initial_aliases_for_place(target):
+                if alias and alias not in aliases:
+                    aliases.append(alias)
+            node["aliases"] = aliases[:8]
+            node["last_updated"] = now
+            place_nodes[existing_index] = node
+        world["place_nodes"] = place_nodes[:50]
+        meta = world.get("meta", {})
+        if not isinstance(meta, dict):
+            meta = {}
+        meta["version"] = "phase_b_v1"
+        world["meta"] = meta
+        self.store_tool.save_world_model(user_id, world)
+
+    def _world_event_ref(self, user_id: str, event_id: str) -> dict[str, Any]:
+        if not event_id:
+            return {}
+        for event in self.store_tool.load_world_events(user_id):
+            if not isinstance(event, dict):
+                continue
+            if str(event.get("id", "")).strip() == event_id:
+                return event
+        return {}
+
+    def _initial_aliases_for_place(self, target: str) -> list[str]:
+        aliases: list[str] = []
+        clean = str(target).strip()
+        if not clean:
+            return aliases
+        aliases.append(clean)
+        shorthand = clean
+        for suffix in ["南段", "北段", "东段", "西段"]:
+            shorthand = shorthand.replace(suffix, "")
+        if shorthand and shorthand not in aliases:
+            aliases.append(shorthand)
+        if "东江吊桥" in clean and "吊桥" not in aliases:
+            aliases.append("吊桥")
+        return aliases[:6]

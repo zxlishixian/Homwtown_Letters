@@ -65,5 +65,39 @@ class StoreTool:
     def save_scene_library(self, user_id: str, data: dict[str, Any]) -> None:
         self.store.save_json(user_id, "scene_library", data)
 
+    def load_world_events(self, user_id: str) -> list[dict[str, Any]]:
+        return self.store.load_json(user_id, "world_events", [])
+
+    def save_world_events(self, user_id: str, data: list[dict[str, Any]]) -> None:
+        self.store.save_json(user_id, "world_events", data)
+
+    def load_exploration_state(self, user_id: str) -> dict[str, Any]:
+        return self.store.load_json(
+            user_id,
+            "exploration_state",
+            {
+                "unknown_place_candidates": [],
+                "active_tasks": [],
+                "recent_results": [],
+            },
+        )
+
+    def save_exploration_state(self, user_id: str, data: dict[str, Any]) -> None:
+        self.store.save_json(user_id, "exploration_state", data)
+
+    def load_world_model(self, user_id: str) -> dict[str, Any]:
+        return self.store.load_json(
+            user_id,
+            "world_model",
+            {
+                "place_nodes": [],
+                "scene_nodes": [],
+                "meta": {"version": "phase_b_v1"},
+            },
+        )
+
+    def save_world_model(self, user_id: str, data: dict[str, Any]) -> None:
+        self.store.save_json(user_id, "world_model", data)
+
     def append_agent_log(self, user_id: str, entry: dict[str, Any]) -> None:
         self.store.append_log(user_id, "agent_log", entry)
