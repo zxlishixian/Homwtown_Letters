@@ -27,11 +27,11 @@ func _ready() -> void:
 
 
 func show_postcard(postcard: Dictionary) -> void:
-	title_label.text = str(postcard.get("title", "无题明信片"))
+	title_label.text = PostcardTextSanitizer.clean_title(str(postcard.get("title", "无题明信片")))
 	date_label.text = str(postcard.get("date", postcard.get("createdAt", "")))
 	location_label.text = str(postcard.get("location", postcard.get("place", "")))
-	body_label.text = str(postcard.get("text_content", postcard.get("body", "")))
-	tags_label.text = " · ".join(postcard.get("tags", []))
+	body_label.text = PostcardTextSanitizer.clean_body(str(postcard.get("text_content", postcard.get("body", ""))))
+	tags_label.text = " · ".join(PostcardTextSanitizer.clean_tags(postcard.get("tags", [])))
 	_fill_debug_image_meta(postcard)
 	_load_image(postcard)
 	_closing = false

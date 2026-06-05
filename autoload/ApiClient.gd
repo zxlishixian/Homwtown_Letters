@@ -84,6 +84,7 @@ func next_day(action_id: String = "") -> Dictionary:
 	# 主路径：优先向 backend 请求 generation_context。
 	# 只有 backend 不可用或请求失败时，才回退到本地 retrieval bundle。
 	if _has_backend():
+		var pending_world_events: Array = GameState.pending_world_events()
 		var backend_generation := await BackendApiService.generation_context(
 			str(daily.get("currentPlace", "")),
 			day_index,
@@ -96,6 +97,7 @@ func next_day(action_id: String = "") -> Dictionary:
 			_recent_memory_analysis_for_backend(),
 			GameState.pending_intent,
 			GameState.letter_signals,
+			pending_world_events,
 			action,
 		)
 		if backend_generation.get("ok", false):
@@ -106,6 +108,7 @@ func next_day(action_id: String = "") -> Dictionary:
 				GameState.apply_authoritative_profile(authoritative_profile)
 				past_self_profile = GameState.past_self_profile
 			retrieval_bundle = PromptBuilder._generation_context_to_retrieval_bundle(generation_context)
+			GameState.mark_world_events_synced(_world_event_ids(pending_world_events))
 	if retrieval_bundle.is_empty():
 		# fallback 路径：保留旧 retrieval 链，确保 backend 不可用时游戏仍可运行。
 		retrieval_bundle = await _get_retrieval_bundle(
@@ -145,6 +148,7 @@ func next_day(action_id: String = "") -> Dictionary:
 
 	if postcard_text.is_empty():
 		postcard_text = _fallback_postcard_text(profile, daily, day_index, past_self_profile, retrieval_bundle)
+	postcard_text = _sanitize_postcard_text(postcard_text)
 
 	# ── 生成明信片图像 ──
 	var image_url := ""
@@ -263,6 +267,13 @@ func save_letter(entry: Dictionary) -> Dictionary:
 	var pending := _extract_pending_intent_from_letter(letter)
 	if not pending.is_empty():
 		GameState.set_pending_intent(pending)
+	var letter_event := _build_letter_world_event(letter, pending)
+	if not letter_event.is_empty():
+		GameState.add_world_event(letter_event)
+	if bool(pending.get("is_new_place", false)):
+		var unknown_event := _build_unknown_place_world_event(letter, pending)
+		if not unknown_event.is_empty():
+			GameState.add_world_event(unknown_event)
 	var letter_signal := _extract_letter_signal_from_letter(letter, pending)
 	if not letter_signal.is_empty():
 		GameState.add_letter_signal(letter_signal)
@@ -490,6 +501,51 @@ func _build_pending_search_queries(letter_signal: Dictionary) -> Array:
 	return result
 
 
+func _build_letter_world_event(letter: Dictionary, pending_intent: Dictionary) -> Dictionary:
+	if letter.is_empty():
+		return {}
+	return {
+		"id": "event-letter-%s" % str(letter.get("id", "")),
+		"type": "letter_intent_event",
+		"payload": {
+			"letter_id": str(letter.get("id", "")),
+			"text": str(letter.get("text", "")).strip_edges(),
+			"target": str(pending_intent.get("target", "")).strip_edges(),
+			"is_new_place": bool(pending_intent.get("is_new_place", false)),
+		},
+		"priority": "high",
+		"status": "pending",
+	}
+
+
+func _build_unknown_place_world_event(letter: Dictionary, pending_intent: Dictionary) -> Dictionary:
+	var target := str(pending_intent.get("target", "")).strip_edges()
+	if target == "":
+		return {}
+	return {
+		"id": "event-unknown-%s" % str(letter.get("id", "")),
+		"type": "unknown_place_event",
+		"payload": {
+			"letter_id": str(letter.get("id", "")),
+			"text": str(letter.get("text", "")).strip_edges(),
+			"target": target,
+		},
+		"priority": "high",
+		"status": "pending",
+	}
+
+
+func _world_event_ids(events: Array) -> Array:
+	var ids: Array = []
+	for event_data in events:
+		if not (event_data is Dictionary):
+			continue
+		var event_id := str(event_data.get("id", "")).strip_edges()
+		if event_id != "":
+			ids.append(event_id)
+	return ids
+
+
 func _apply_letter_signal_to_world(letter: Dictionary, letter_signal: Dictionary) -> void:
 	if letter_signal.is_empty():
 		return
@@ -602,6 +658,17 @@ func save_memory(entry: Dictionary) -> Dictionary:
 	var memory := MemoryStore.normalize_memory_input(memory_seed, GameState.current_day, GameState.hometown_profile)
 	memory["analysis_status"] = "pending_analysis"
 	memory["pending_analysis"] = true
+	GameState.add_world_event({
+		"id": "event-memory-%s" % str(memory.get("id", "")),
+		"type": "memory_event",
+		"payload": {
+			"memory_id": str(memory.get("id", "")),
+			"text": str(memory.get("text", "")).strip_edges(),
+			"location_hint": str(memory.get("location_hint", "")).strip_edges(),
+		},
+		"priority": "normal",
+		"status": "pending",
+	})
 	GameState.add_memory(memory, not _has_backend())
 	_begin_memory_analysis(memory, current_profile)
 	return {"ok": true, "data": memory}
@@ -725,13 +792,13 @@ func _backend_base_facts(base_profile: Dictionary, current_place: String) -> Arr
 	var facts: Array = []
 	var hometown_name := str(base_profile.get("hometown_name", "")).strip_edges()
 	if hometown_name != "":
-		facts.append("%s属于%s的日常生活场景" % [current_place, hometown_name])
+		facts.append("%s在%s的日常里" % [current_place, hometown_name])
 	var province := str(base_profile.get("province", "")).strip_edges()
 	var city := str(base_profile.get("city", "")).strip_edges()
 	var county := str(base_profile.get("county", "")).strip_edges()
 	var geo := " ".join([province, city, county]).strip_edges()
 	if geo != "":
-		facts.append("地点背景来自%s" % geo)
+		facts.append("位置在%s" % geo)
 	return facts
 
 
@@ -861,14 +928,20 @@ func _fallback_postcard_text(profile: Dictionary, daily: Dictionary, day_index: 
 	var attention_hint := ""
 	if not scene_attention.is_empty():
 		attention_hint = str(scene_attention[0].get("name", ""))
-	var retrieval_hint := str(retrieval_bundle.get("scene_summary", "")).left(46)
+	var sensory_hint := _first_profile_name(past_self_profile.get("sensory_biases", []))
+	var tone_hint := _first_profile_name(past_self_profile.get("emotional_tones", []))
+	var disposition_hint := _first_profile_name(past_self_profile.get("narrative_disposition", []))
+	var body := _fallback_past_self_body(
+		_pick(SeedData.POSTCARD_BODY_SEEDS, idx),
+		place,
+		attention_hint,
+		sensory_hint,
+		tone_hint,
+		disposition_hint
+	)
 	return {
 		"title": _pick(SeedData.POSTCARD_THEME_SEEDS, idx),
-		"body": "%s%s%s" % [
-			_pick(SeedData.POSTCARD_BODY_SEEDS, idx),
-			(" 它让我更注意到%s。" % attention_hint) if attention_hint != "" else "",
-			(" " + retrieval_hint) if retrieval_hint != "" else "",
-		],
+		"body": body,
 		"tags": [place, daily.get("mood", ""), daily.get("timeOfDay", "")],
 		"imagePrompt": PromptBuilder.image_generation_prompt(
 			profile,
@@ -879,6 +952,45 @@ func _fallback_postcard_text(profile: Dictionary, daily: Dictionary, day_index: 
 			_recent_image_memory_references()
 		),
 	}
+
+
+func _fallback_past_self_body(seed: String, place: String, attention_hint: String, sensory_hint: String,
+		tone_hint: String, disposition_hint: String) -> String:
+	var lines: PackedStringArray = []
+	var opening := str(seed).strip_edges()
+	if opening != "":
+		lines.append(opening)
+	if attention_hint != "":
+		lines.append("我一直看着%s。" % attention_hint)
+	elif place != "":
+		lines.append("我在%s多站了一会儿。" % place)
+	if sensory_hint != "":
+		lines.append("%s好像一直在旁边。" % sensory_hint)
+	elif tone_hint != "":
+		lines.append("我心里有一点%s。" % tone_hint)
+	if disposition_hint != "":
+		lines.append("我没有说太多。")
+	return "\n".join(lines.slice(0, mini(lines.size(), 4)))
+
+
+func _first_profile_name(items: Array) -> String:
+	if items.is_empty():
+		return ""
+	var item = items[0]
+	if item is Dictionary:
+		return str(item.get("name", "")).strip_edges()
+	return str(item).strip_edges()
+
+
+func _sanitize_postcard_text(postcard_text: Dictionary) -> Dictionary:
+	var clean := postcard_text.duplicate(true)
+	clean["title"] = PostcardTextSanitizer.clean_title(str(clean.get("title", "")))
+	clean["body"] = PostcardTextSanitizer.clean_body(str(clean.get("body", "")))
+	var tags = clean.get("tags", [])
+	clean["tags"] = PostcardTextSanitizer.clean_tags(tags)
+	if str(clean.get("body", "")).strip_edges() == "":
+		clean["body"] = "我在这里站了一会儿。\n风从旁边过去。\n今天也还不错。"
+	return clean
 
 
 func _pick_biased_place(places: Array, index: int, past_self_profile: Dictionary):

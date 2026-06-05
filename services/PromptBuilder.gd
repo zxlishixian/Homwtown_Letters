@@ -36,6 +36,56 @@ static func _summarize_past_self_profile(past_self_profile: Dictionary) -> Strin
 	return PastSelfProfile.to_prompt_context(past_self_profile)
 
 
+static func _past_self_voice_prompt_block(past_self_profile: Dictionary, recent_memory_analysis: Array = []) -> String:
+	if past_self_profile.is_empty() and recent_memory_analysis.is_empty():
+		return (
+			"- 画像还很淡：先用朴素、短句、轻微迟疑的第一人称，不要写成标准作文。\n"
+			+ "- 口吻像当时的我随手写给未来看的小纸条，而不是旁白或成年人代写。"
+		)
+	var tones := _profile_names(past_self_profile.get("emotional_tones", []), 4)
+	var disposition := _profile_names(past_self_profile.get("narrative_disposition", []), 4)
+	var identity := _profile_names(past_self_profile.get("identity_signals", []), 4)
+	var attention := _profile_names(past_self_profile.get("scene_attention", []), 5)
+	var sensory := _profile_names(past_self_profile.get("sensory_biases", []), 4)
+	var recent_bits: Array = []
+	for item in recent_memory_analysis.slice(0, mini(recent_memory_analysis.size(), 3)):
+		if item is Dictionary:
+			var summary := str(item.get("summary", "")).strip_edges()
+			if summary != "":
+				recent_bits.append(summary)
+	var lines: PackedStringArray = []
+	lines.append("- 说话的人不是泛用小孩，而是“过去的我”：用下面画像决定口吻、关注点和反应。")
+	if not disposition.is_empty():
+		lines.append("- 句子气质更接近：%s。" % "、".join(disposition))
+	if not tones.is_empty():
+		lines.append("- 情绪底色更接近：%s；情绪要压在小动作里，不要直接升华。" % "、".join(tones))
+	if not identity.is_empty():
+		lines.append("- 身份线索会影响自称和反应：%s；只能变成细小行为，不要解释身份。" % "、".join(identity))
+	if not attention.is_empty():
+		lines.append("- 过去的我会先注意：%s；正文至少选一个写成亲眼看到的细节。" % "、".join(attention))
+	if not sensory.is_empty():
+		lines.append("- 感官偏好：%s；可以变成风、热、水汽、声音、手感等一句短反应。" % "、".join(sensory))
+	if not recent_bits.is_empty():
+		lines.append("- 近期记忆只作为口吻影子：%s；不要复述原事。" % "；".join(_trim_text_list(recent_bits, 3, 24)))
+	lines.append("- 正文每一句都要像这个“过去的我”会写的话，允许停顿、笨拙、没说完；不要像 AI 总结出的漂亮日记。")
+	return "\n".join(lines)
+
+
+static func _profile_names(items: Array, limit: int) -> PackedStringArray:
+	var names: PackedStringArray = []
+	for item in items:
+		var text := ""
+		if item is Dictionary:
+			text = str(item.get("name", "")).strip_edges()
+		else:
+			text = str(item).strip_edges()
+		if text != "" and not names.has(text):
+			names.append(text)
+		if names.size() >= limit:
+			break
+	return names
+
+
 static func _summarize_image_memories(image_memory_refs: Array) -> String:
 	if image_memory_refs.is_empty():
 		return "无"
@@ -229,10 +279,11 @@ static func _pending_intent_prompt_context(pending_intent: Dictionary) -> String
 
 static func postcard_prompt(profile: Dictionary, current_place: String, mood: String,
 		weather: String, time_of_day: String, event_summary: String, image_prompt: String,
-		letters: Array = [], past_self_profile: Dictionary = {}, retrieval_bundle: Dictionary = {}, image_memory_refs: Array = [], selected_scene: Dictionary = {}) -> String:
+		letters: Array = [], past_self_profile: Dictionary = {}, retrieval_bundle: Dictionary = {}, image_memory_refs: Array = [], selected_scene: Dictionary = {}, recent_memory_analysis: Array = []) -> String:
 	var atmo: Array = profile.get("atmosphereKeywords", [])
 	var letter_context := _summarize_letters(letters)
 	var memory_context := _summarize_past_self_profile(past_self_profile)
+	var voice_context := _past_self_voice_prompt_block(past_self_profile, recent_memory_analysis)
 	var retrieval_context := RetrievalLayer.bundle_to_prompt_context(retrieval_bundle)
 	var image_memory_context := _summarize_image_memories(image_memory_refs)
 	var scene_context := _selected_scene_text_prompt_block(selected_scene)
@@ -249,6 +300,7 @@ static func postcard_prompt(profile: Dictionary, current_place: String, mood: St
 		+ "- 故乡关键词：%s\n" % "、".join(atmo)
 		+ "- 玩家信件：\n%s\n" % letter_context
 		+ "- 过去的我长期形成的人格底色：\n%s\n" % memory_context
+		+ "- 过去的我口吻锚点：\n%s\n" % voice_context
 		+ "- 带图片的记忆参考：\n%s\n" % image_memory_context
 		+ "- 真实地点资料与场景证据：\n%s\n" % retrieval_context
 		+ "- 今天采样到的生活场景：\n%s\n" % scene_context
@@ -263,7 +315,8 @@ static func postcard_prompt(profile: Dictionary, current_place: String, mood: St
 		+ "- 标题不超过 14 个字\n"
 		+ "- 正文必须是 3 到 5 句话\n"
 		+ "- 每句话尽量不超过 15 个字，尽量用短句\n"
-		+ "- 使用第一人称“我”，像 10 岁左右的小孩在当天写下的随手记录\n"
+		+ "- 使用第一人称“我”，年龄感、说话方式和注意力必须服从“过去的我口吻锚点”；画像不足时才像小学生随手记\n"
+		+ "- 正文要像过去的我真的会写出来的短句，不要像通用童年明信片，不要像模型在模仿“小孩口吻”\n"
 		+ "- 不是回忆，不是总结，不是长大后回头看，而是“我现在正在这个场景里”\n"
 		+ "- 今天抽到的 selected_scene 是正文的第一事实源，正文必须先围绕这个生活场景展开，不能退回成泛化地点日记\n"
 		+ "- scene name、scene summary、scene_type、primary_place、secondary_places、visual_elements、sensory 都是正文主骨架；天气、时段、情绪只允许辅助润色，不能取代 scene 成为主事实\n"
@@ -273,11 +326,15 @@ static func postcard_prompt(profile: Dictionary, current_place: String, mood: St
 		+ "- 必须写出至少一个具体行为，例如去了、买了、看见了、站了一会儿、坐了一下\n"
 		+ "- 必须出现至少一个来自当前 scene 的具体细节，例如小店门口、校门边、树影下、小潭边、水很凉、放学人声、招牌、摊位\n"
 		+ "- 必须出现至少一个当前 scene 内部的具体场景片段，不要只写大地点名或天气\n"
+		+ "- 真实地点资料、场景证据、本地资料、检索摘要只供你理解场景，绝对不能作为正文里的词或句子出现\n"
+		+ "- 正文禁止出现“本地事实、本地资料、视觉特征、视觉线索、生活线索、生活气息、检索摘要、资料摘要、证据、地理气质、地点背景来自”等内部标签\n"
+		+ "- 正文不能解释资料来源，不能写“属于某地的日常生活场景”这类说明句；只能写孩子亲眼看到、亲手做了什么\n"
 		+ "- 如果给了图片记忆参考，imagePrompt 必须优先参考图片中的场景、构图、环境元素和色彩氛围，再融合文本补充\n"
 		+ "- imagePrompt 必须明确按横向明信片插图来组织画面，优先 16:9 landscape 构图\n"
 		+ "- 信件可以较明确地影响今日主题，但长期记忆只能隐约影响关注点、语气和细节选择\n"
 		+ "- 不要直接复述玩家原始记忆，不要像立刻触发剧情\n"
-		+ "- 正文要像小孩当天随手写下来的，不要像成年人在回忆童年\n"
+		+ "- 正文要像过去的我当天随手写下来的，不要像成年人回忆童年，也不要像旁白代替过去的我解释自己\n"
+		+ "- 每张明信片至少要有一处“只有这个过去的我会注意/会这样说”的细节或反应\n"
 		+ "- 禁止抽象总结，禁止情绪升华，禁止“让我想起、很有意义、仿佛、像小时候”这类结构\n"
 		+ "- 禁止使用抽象文学表达，避免“时光、记忆、流淌、岁月、唤醒、交织”这类词\n"
 		+ "- 不要写散文腔，不要像诗句，不要故作深沉\n"
@@ -305,6 +362,7 @@ static func postcard_prompt_from_context(profile: Dictionary, daily: Dictionary,
 		retrieval_bundle,
 		image_memory_refs,
 		selected_scene,
+		text_context.get("recent_memory_analysis", []),
 	)
 
 
@@ -436,14 +494,14 @@ static func _generation_context_to_retrieval_bundle(generation_context: Dictiona
 	var hometown_name := str(base_profile.get("hometown_name", "")).strip_edges()
 	var current_place := str(text_context.get("current_place", "")).strip_edges()
 	if hometown_name != "" and current_place != "":
-		local_facts.append("%s属于%s的日常生活场景" % [current_place, hometown_name])
+		local_facts.append("%s在%s的日常里" % [current_place, hometown_name])
 	var geo := " ".join([
 		str(base_profile.get("province", "")).strip_edges(),
 		str(base_profile.get("city", "")).strip_edges(),
 		str(base_profile.get("county", "")).strip_edges(),
 	]).strip_edges()
 	if geo != "":
-		local_facts.append("地点背景来自%s" % geo)
+		local_facts.append("位置在%s" % geo)
 	return {
 		"place_name": current_place,
 		"local_facts": local_facts,
@@ -453,7 +511,7 @@ static func _generation_context_to_retrieval_bundle(generation_context: Dictiona
 		"remote_text_snippets": remote_text_snippets,
 		"remote_photo_refs": image_context.get("image_evidence", []),
 		"evidence_sources": evidence_sources,
-		"scene_summary": "证据更像%s；最近记忆在写%s；长期画像决定语气是%s。" % [
+		"scene_summary": "场景可参考%s；近期记忆留下%s；语气更接近%s。" % [
 			"、".join(remote_text_snippets.slice(0, mini(remote_text_snippets.size(), 2))),
 			"、".join(prompt_context.get("memory_decides_what", [])),
 			str(prompt_context.get("profile_decides_how", "")),
@@ -466,6 +524,7 @@ static func _visual_evidence_prompt_block(generation_context: Dictionary) -> Str
 	var image_context: Dictionary = generation_context.get("image_context", {})
 	var prompt_context: Dictionary = generation_context.get("prompt_context", {})
 	var selected_scene := _selected_scene_from_generation_context(generation_context)
+	var boundary := _scene_boundary_rules(selected_scene)
 	var current_scene: Array = text_context.get("current_scene_evidence", [])
 	var nearby_scene: Array = text_context.get("nearby_scene_evidence", [])
 	var image_evidence: Array = image_context.get("image_evidence", [])
@@ -474,18 +533,21 @@ static func _visual_evidence_prompt_block(generation_context: Dictionary) -> Str
 		"护栏", "栏杆", "台阶", "小店", "店铺", "招牌", "电线杆", "电线", "桥", "桥头",
 		"步道", "堤岸", "湖面", "小船", "校门", "横幅", "塑料椅子", "冰柜", "路口", "吊桥",
 		"树影", "绿植", "台阶口", "码头", "坡道", "石阶",
-	]), selected_scene)
+	]), selected_scene, boundary)
 	var foreground_elements := _filter_evidence_terms_for_scene(_collect_visual_terms(current_scene + nearby_scene + image_evidence, [
 		"护栏", "栏杆", "台阶", "电线杆", "电线", "招牌", "小店", "店铺", "冰柜", "塑料椅子",
 		"路边", "路口", "桥栏", "树影", "坡道", "石阶",
-	]), selected_scene)
+	]), selected_scene, boundary)
 	var light_cues := _filter_evidence_terms_for_scene(_collect_visual_terms(current_scene + image_evidence, [
 		"阳光", "日光", "反光", "发亮", "亮", "雾气", "水汽", "阴影", "树影", "光线",
 		"清亮", "潮湿", "雾", "柔光", "晒", "照在水面",
-	]), selected_scene)
-	var memory_visuals := _filter_evidence_terms_for_scene(_collect_image_memory_terms(image_refs), selected_scene)
+	]), selected_scene, boundary)
+	var memory_visuals := _filter_evidence_terms_for_scene(_collect_image_memory_terms(image_refs), selected_scene, boundary)
 	var evidence_realism: Array = prompt_context.get("evidence_decides_realism", [])
 	var lines: PackedStringArray = []
+	var scene_anchor := str(selected_scene.get("scene_anchor", "")).strip_edges()
+	if scene_anchor != "":
+		lines.append("- 当前只允许使用属于“%s”这个局部空间片段的元素，其他 scene 的高频元素不要混入。" % scene_anchor)
 	if not scene_elements.is_empty():
 		lines.append("- 用这些真实场景元素补足主场景里的局部细节：%s。" % "、".join(scene_elements.slice(0, mini(scene_elements.size(), 6))))
 	if not foreground_elements.is_empty():
@@ -524,12 +586,14 @@ static func _scene_context_prompt_block(generation_context: Dictionary) -> Strin
 	var selected_scene := _selected_scene_from_generation_context(generation_context)
 	if selected_scene.is_empty():
 		return ""
+	var boundary := _scene_boundary_rules(selected_scene)
 	var summary := str(selected_scene.get("summary", "")).strip_edges()
 	var scene_name := str(selected_scene.get("name", "")).strip_edges()
+	var scene_anchor := str(selected_scene.get("scene_anchor", "")).strip_edges()
 	var scene_type := str(selected_scene.get("scene_type", "")).strip_edges()
 	var primary_place := str(selected_scene.get("primary_place", "")).strip_edges()
 	var secondary_places: Array = selected_scene.get("secondary_places", [])
-	var visual_elements: Array = selected_scene.get("visual_elements", [])
+	var visual_elements: Array = _filter_scene_visual_elements(selected_scene.get("visual_elements", []), boundary)
 	var sensory: Array = selected_scene.get("sensory", [])
 	var time_hint: Dictionary = selected_scene.get("time_hint", {})
 	var maturity := float(selected_scene.get("maturity", 0.0))
@@ -540,6 +604,8 @@ static func _scene_context_prompt_block(generation_context: Dictionary) -> Strin
 		lines.append("- 主场景骨架：%s" % summary)
 	if scene_name != "":
 		lines.append("- 这个生活瞬间的名字是：%s。" % scene_name)
+	if scene_anchor != "":
+		lines.append("- 当前局部空间锚点：%s。" % scene_anchor)
 	if scene_type != "":
 		lines.append("- 场景类型：%s。" % scene_type)
 	if primary_place != "":
@@ -573,6 +639,8 @@ static func _scene_context_prompt_block(generation_context: Dictionary) -> Strin
 	var forbidden_landmarks_line := _forbidden_landmark_line(selected_scene)
 	if forbidden_landmarks_line != "":
 		lines.append(forbidden_landmarks_line)
+	if not boundary.get("blocked_visuals", []).is_empty():
+		lines.append("- 这些不属于当前场景的元素不得出现：%s。" % "、".join(_trim_text_list(boundary.get("blocked_visuals", []), 8, 12)))
 	lines.append("- 真实世界增强接口：real_world_hint = {street_width: '', sign_density: '', building_type: '', crowd_density: ''}。当前可为空，但应保留这个结构。")
 	lines.append("- 先把它画成一个正在发生的生活瞬间，再用地点证据补足真实性；evidence 只能增强细节，不能改写这个主场景。")
 	lines.append("- 成熟度参考：%.2f。成熟度越高，越要把这个场景当作今天画面的主骨架。" % maturity)
@@ -582,7 +650,7 @@ static func _scene_context_prompt_block(generation_context: Dictionary) -> Strin
 static func _scene_visual_composition_lines(selected_scene: Dictionary) -> PackedStringArray:
 	var lines: PackedStringArray = []
 	var scene_type := str(selected_scene.get("scene_type", "")).strip_edges()
-	var visual_elements: Array = selected_scene.get("visual_elements", [])
+	var visual_elements: Array = _filter_scene_visual_elements(selected_scene.get("visual_elements", []), _scene_boundary_rules(selected_scene))
 	var trimmed_visuals := _trim_text_list(visual_elements, 6, 10)
 	if trimmed_visuals.is_empty():
 		return lines
@@ -673,7 +741,11 @@ static func _scene_is_water_related(selected_scene: Dictionary) -> bool:
 static func _forbidden_landmark_line(selected_scene: Dictionary) -> String:
 	if selected_scene.is_empty():
 		return ""
+	var boundary := _scene_boundary_rules(selected_scene)
 	var scene_type := str(selected_scene.get("scene_type", "")).strip_edges()
+	var blocked_visuals: Array = boundary.get("blocked_visuals", [])
+	if not blocked_visuals.is_empty():
+		return "- 画面不得引入不属于当前场景锚点的元素，例如%s。" % "、".join(_trim_text_list(blocked_visuals, 6, 12))
 	match scene_type:
 		"street_after_school", "street_food", "school_gate", "market", "residential_alley":
 			return "- 画面不得引入不属于当前场景的远景地标，例如大坝、湖面、水面反光、吊桥、堤岸。"
@@ -688,27 +760,82 @@ static func _forbidden_landmark_line(selected_scene: Dictionary) -> String:
 	return ""
 
 
-static func _filter_evidence_terms_for_scene(values: PackedStringArray, selected_scene: Dictionary) -> PackedStringArray:
+static func _filter_evidence_terms_for_scene(values: PackedStringArray, selected_scene: Dictionary, boundary: Dictionary = {}) -> PackedStringArray:
 	if selected_scene.is_empty():
 		return values
 	var filtered: PackedStringArray = []
-	var banned: PackedStringArray = []
-	match str(selected_scene.get("scene_type", "")).strip_edges():
-		"street_after_school", "street_food", "school_gate", "market", "residential_alley":
-			banned = ["大坝", "湖面", "水面", "水面反光", "吊桥", "堤岸", "湖边", "小船", "码头"]
-		"path_to_pond":
-			banned = ["大坝", "吊桥", "堤岸", "湖面", "水面反光", "校门", "小店", "码头"]
-		"bridge_roadside":
-			banned = ["大坝", "校门", "小潭"]
-		"lakeside_dam":
-			banned = ["吊桥", "校门", "小潭"]
-		"lakeside":
-			banned = ["大坝", "吊桥", "校门", "小潭"]
+	if boundary.is_empty():
+		boundary = _scene_boundary_rules(selected_scene)
+	var banned: PackedStringArray = PackedStringArray(boundary.get("blocked_visuals", []))
+	var allowed: PackedStringArray = PackedStringArray(boundary.get("allowed_visuals", []))
 	for value in values:
 		var text := str(value).strip_edges()
 		if text == "":
 			continue
 		if banned.has(text):
+			continue
+		if not allowed.is_empty() and not allowed.has(text):
+			continue
+		if not filtered.has(text):
+			filtered.append(text)
+	return filtered
+
+
+static func _scene_boundary_rules(selected_scene: Dictionary) -> Dictionary:
+	if selected_scene.is_empty():
+		return {"allowed_visuals": [], "blocked_visuals": []}
+	var scene_anchor := str(selected_scene.get("scene_anchor", "")).strip_edges()
+	var scene_type := str(selected_scene.get("scene_type", "")).strip_edges()
+	if scene_anchor.find("东江湖大坝") != -1:
+		return {
+			"allowed_visuals": ["大坝", "护栏", "水面", "水面反光", "堤岸道路", "摩托车", "湖边", "路边"],
+			"blocked_visuals": ["吊桥", "桥索", "校门", "放学孩子", "小潭", "兴隆街小店", "小店", "零食摊", "招牌"],
+		}
+	if scene_anchor.find("东江吊桥") != -1:
+		return {
+			"allowed_visuals": ["吊桥", "桥索", "桥边栏杆", "护栏", "水面", "风", "吊桥步道", "桥", "桥头", "路边"],
+			"blocked_visuals": ["大坝", "校门", "小潭", "放学孩子", "兴隆街小店", "小店", "零食摊", "招牌"],
+		}
+	if scene_anchor.find("兴宁完小校门口") != -1:
+		return {
+			"allowed_visuals": ["校门", "小店", "招牌", "放学孩子", "街道", "小卖部", "门口等待的家长", "围墙", "零食摊"],
+			"blocked_visuals": ["湖水", "水面反光", "大坝", "吊桥", "桥索", "小潭", "护栏", "堤岸", "水面", "湖边"],
+		}
+	if scene_anchor.find("兴隆街小店段") != -1:
+		return {
+			"allowed_visuals": ["小店", "零食摊", "招牌", "街道", "行人", "孩子", "路边摊", "摊位", "放学孩子"],
+			"blocked_visuals": ["大坝", "吊桥", "桥索", "湖水", "小潭", "护栏", "堤岸", "水面", "校门"],
+		}
+	if scene_anchor.find("寒溪小潭") != -1:
+		return {
+			"allowed_visuals": ["小潭", "树影", "小路", "水边石头", "草边", "玩水的人", "水边"],
+			"blocked_visuals": ["大坝", "吊桥", "校门", "小店街", "护栏大堤", "湖面远景", "护栏", "堤岸", "校门", "小店"],
+		}
+	match scene_type:
+		"lakeside_dam":
+			return {"allowed_visuals": ["大坝", "护栏", "水面", "水面反光", "堤岸道路", "摩托车", "湖边", "路边"], "blocked_visuals": ["吊桥", "桥索", "校门", "放学孩子", "小潭"]}
+		"bridge_roadside":
+			return {"allowed_visuals": ["吊桥", "桥索", "桥边栏杆", "护栏", "水面", "风", "吊桥步道", "桥", "路边"], "blocked_visuals": ["大坝", "校门", "小潭", "放学孩子", "小店", "招牌"]}
+		"school_gate":
+			return {"allowed_visuals": ["校门", "小店", "招牌", "放学孩子", "街道", "小卖部", "围墙"], "blocked_visuals": ["湖水", "水面反光", "大坝", "吊桥", "桥索", "小潭", "护栏", "堤岸", "水面"]}
+		"street_food":
+			return {"allowed_visuals": ["小店", "零食摊", "招牌", "街道", "行人", "孩子", "路边摊", "摊位"], "blocked_visuals": ["大坝", "吊桥", "桥索", "湖水", "小潭", "护栏", "堤岸", "水面"]}
+		"path_to_pond":
+			return {"allowed_visuals": ["小潭", "树影", "小路", "水边石头", "草边", "玩水的人", "水边"], "blocked_visuals": ["大坝", "吊桥", "校门", "小店街", "护栏大堤", "湖面远景", "护栏", "堤岸", "校门", "小店"]}
+	return {"allowed_visuals": [], "blocked_visuals": []}
+
+
+static func _filter_scene_visual_elements(values: Array, boundary: Dictionary) -> Array:
+	var allowed: Array = boundary.get("allowed_visuals", [])
+	var blocked: Array = boundary.get("blocked_visuals", [])
+	var filtered: Array = []
+	for value in values:
+		var text := str(value).strip_edges()
+		if text == "":
+			continue
+		if blocked.has(text):
+			continue
+		if not allowed.is_empty() and not allowed.has(text):
 			continue
 		if not filtered.has(text):
 			filtered.append(text)

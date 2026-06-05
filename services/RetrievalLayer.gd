@@ -28,20 +28,20 @@ static func retrieve_place_bundle(hometown_input: Dictionary, hometown_profile: 
 
 static func bundle_to_prompt_context(bundle: Dictionary) -> String:
 	return (
-		"- 本地资料：%s\n" % "；".join(bundle.get("local_facts", []))
-		+ "- 视觉线索：%s\n" % "、".join(bundle.get("local_visual_cues", []))
-		+ "- 生活气息：%s\n" % "、".join(bundle.get("life_cues", []))
-		+ "- 与过去的我产生共振的长期偏好：%s\n" % "、".join(bundle.get("memory_resonance", []))
-		+ "- 检索到的文字资料摘要：%s\n" % "；".join(bundle.get("remote_text_snippets", []))
-		+ "- 检索到的真实照片线索：%s\n" % "、".join(_photo_titles(bundle.get("remote_photo_refs", [])))
-		+ "- 证据整合后的场景摘要：%s" % str(bundle.get("scene_summary", ""))
+		"- 场景背景可参考：%s\n" % "；".join(bundle.get("local_facts", []))
+		+ "- 画面里可自然出现：%s\n" % "、".join(bundle.get("local_visual_cues", []))
+		+ "- 日常氛围可参考：%s\n" % "、".join(bundle.get("life_cues", []))
+		+ "- 过去的我更容易注意：%s\n" % "、".join(bundle.get("memory_resonance", []))
+		+ "- 真实资料里提到：%s\n" % "；".join(bundle.get("remote_text_snippets", []))
+		+ "- 图片参考里能看到：%s\n" % "、".join(_photo_titles(bundle.get("remote_photo_refs", [])))
+		+ "- 组合后的生活场景参考：%s" % str(bundle.get("scene_summary", ""))
 	)
 
 
 static func _collect_local_facts(hometown_input: Dictionary, hometown_profile: Dictionary, place_name: String) -> Array:
 	var facts: Array = []
 	var hometown_name := str(hometown_profile.get("hometownName", "故乡"))
-	facts.append("%s属于%s的日常生活场景" % [place_name, hometown_name])
+	facts.append("%s在%s的日常里" % [place_name, hometown_name])
 	for place in hometown_profile.get("placesForDailyScenes", []):
 		if str(place.get("name", "")) == place_name:
 			facts.append(str(place.get("description", "")))
@@ -50,7 +50,9 @@ static func _collect_local_facts(hometown_input: Dictionary, hometown_profile: D
 		if place_name.contains(str(landmark)) or str(landmark).contains(place_name):
 			facts.append("地点与地标“%s”有关" % str(landmark))
 	var resolved := HometownResolver.resolve(hometown_input)
-	facts.append("地理气质：" + str(resolved.get("geographicIdentity", "")))
+	var geo_identity := str(resolved.get("geographicIdentity", "")).strip_edges()
+	if geo_identity != "":
+		facts.append(geo_identity)
 	return _unique_strings(facts)
 
 
@@ -98,15 +100,15 @@ static func _collect_memory_resonance(past_self_profile: Dictionary, place_name:
 static func _build_scene_summary(bundle: Dictionary) -> String:
 	var segments: PackedStringArray = []
 	if not bundle.get("local_facts", []).is_empty():
-		segments.append("本地事实：" + "；".join(bundle.get("local_facts", []).slice(0, 3)))
+		segments.append("场景背景里有" + "；".join(bundle.get("local_facts", []).slice(0, 3)))
 	if not bundle.get("local_visual_cues", []).is_empty():
-		segments.append("视觉特征：" + "、".join(bundle.get("local_visual_cues", []).slice(0, 4)))
+		segments.append("画面可带" + "、".join(bundle.get("local_visual_cues", []).slice(0, 4)))
 	if not bundle.get("life_cues", []).is_empty():
-		segments.append("生活线索：" + "；".join(bundle.get("life_cues", []).slice(0, 3)))
+		segments.append("日常气息来自" + "；".join(bundle.get("life_cues", []).slice(0, 3)))
 	if not bundle.get("remote_text_snippets", []).is_empty():
-		segments.append("检索摘要：" + "；".join(bundle.get("remote_text_snippets", []).slice(0, 2)))
+		segments.append("真实资料提示" + "；".join(bundle.get("remote_text_snippets", []).slice(0, 2)))
 	if not bundle.get("memory_resonance", []).is_empty():
-		segments.append("与过去的我产生共振的细节：" + "、".join(bundle.get("memory_resonance", []).slice(0, 4)))
+		segments.append("过去的我会更容易注意" + "、".join(bundle.get("memory_resonance", []).slice(0, 4)))
 	return " ".join(segments)
 
 

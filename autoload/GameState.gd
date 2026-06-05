@@ -27,6 +27,7 @@ var latest_daily: Dictionary = {}
 var pending_intent: Dictionary = {}
 var letter_signals: Array = []
 var pending_search_queries: Array = []
+var world_events: Array = []
 var is_initialized: bool = false
 
 
@@ -53,6 +54,7 @@ func initialize_game(input: Dictionary, profile: Dictionary) -> void:
 	pending_intent = {}
 	letter_signals = []
 	pending_search_queries = []
+	world_events = []
 	is_initialized = true
 	_unlock_initial_places()
 	SaveManager.save_game()
@@ -76,6 +78,7 @@ func reset_progress() -> void:
 	pending_intent = {}
 	letter_signals = []
 	pending_search_queries = []
+	world_events = []
 	is_initialized = false
 	SaveManager.delete_save()
 	state_changed.emit()
@@ -156,6 +159,7 @@ func to_save_dict() -> Dictionary:
 		"pending_intent": pending_intent,
 		"letter_signals": letter_signals,
 		"pending_search_queries": pending_search_queries,
+		"world_events": world_events,
 	}
 
 
@@ -176,6 +180,7 @@ func _restore_from_save(data: Dictionary) -> void:
 	pending_intent = data.get("pending_intent", {})
 	letter_signals = data.get("letter_signals", [])
 	pending_search_queries = data.get("pending_search_queries", [])
+	world_events = data.get("world_events", [])
 	if today_postcards.is_empty() and not collected_postcards.is_empty():
 		today_postcards = collected_postcards.slice(0, mini(collected_postcards.size(), 3))
 	if past_self_profile.is_empty() and not memories.is_empty():
@@ -223,6 +228,50 @@ func add_pending_search_queries(queries: Array) -> void:
 		pending_search_queries.resize(20)
 	SaveManager.save_game()
 	state_changed.emit()
+
+
+func add_world_event(event_data: Dictionary) -> void:
+	if event_data.is_empty():
+		return
+	var normalized := event_data.duplicate(true)
+	normalized["backend_synced"] = bool(event_data.get("backend_synced", false))
+	world_events.push_front(normalized)
+	if world_events.size() > 60:
+		world_events.resize(60)
+	SaveManager.save_game()
+	state_changed.emit()
+
+
+func pending_world_events() -> Array:
+	var result: Array = []
+	for event_data in world_events:
+		if not (event_data is Dictionary):
+			continue
+		if bool(event_data.get("backend_synced", false)):
+			continue
+		result.append(event_data)
+	return result
+
+
+func mark_world_events_synced(event_ids: Array) -> void:
+	if event_ids.is_empty():
+		return
+	var id_set := {}
+	for event_id in event_ids:
+		id_set[str(event_id)] = true
+	var changed := false
+	for i in range(world_events.size()):
+		var event_data: Dictionary = world_events[i]
+		var event_id := str(event_data.get("id", ""))
+		if event_id == "" or not id_set.has(event_id):
+			continue
+		if not bool(event_data.get("backend_synced", false)):
+			event_data["backend_synced"] = true
+			world_events[i] = event_data
+			changed = true
+	if changed:
+		SaveManager.save_game()
+		state_changed.emit()
 
 
 func add_memory(entry: Dictionary, refresh_profile: bool = true) -> void:
@@ -338,13 +387,13 @@ func _normalize_postcards(items: Array) -> Array:
 
 
 func _normalize_postcard(postcard: Dictionary) -> Dictionary:
-	var text_content := str(postcard.get("text_content", postcard.get("body", "")))
+	var text_content := PostcardTextSanitizer.clean_body(str(postcard.get("text_content", postcard.get("body", ""))))
 	var location := str(postcard.get("location", postcard.get("place", "")))
 	var image_path := str(postcard.get("image_path", postcard.get("imagePath", "")))
 	var image_url := str(postcard.get("image_url", postcard.get("imageUrl", "")))
 	var created_at := str(postcard.get("date", postcard.get("createdAt", Time.get_datetime_string_from_system())))
 	var source := str(postcard.get("source", "generated"))
-	var tags: Array = postcard.get("tags", [])
+	var tags: Array = PostcardTextSanitizer.clean_tags(postcard.get("tags", []))
 	var requested_image_size := str(postcard.get("requested_image_size", ""))
 	var effective_image_size := str(postcard.get("effective_image_size", ""))
 	var used_size_fallback := bool(postcard.get("used_size_fallback", false))
@@ -376,7 +425,7 @@ func _normalize_postcard(postcard: Dictionary) -> Dictionary:
 		"image_provider_error_message": image_provider_error_message,
 		"image_provider_error_code": image_provider_error_code,
 		"image_provider_error_type": image_provider_error_type,
-		"title": str(postcard.get("title", "")),
+		"title": PostcardTextSanitizer.clean_title(str(postcard.get("title", ""))),
 		"body": text_content,
 		"place": location,
 		"imagePath": image_path,
